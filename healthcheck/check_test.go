@@ -112,6 +112,9 @@ func TestCheck(t *testing.T) {
 				if finding.Status != want || (want == Error && finding.Err == nil) {
 					t.Errorf("%s: got %+v, want %s", finding.Name, finding, want)
 				}
+				if finding.Name == "HTTPS" && want == Pass && !strings.Contains(finding.Detail, "expires ") {
+					t.Errorf("HTTPS detail missing certificate expiry: %q", finding.Detail)
+				}
 			}
 			if result.Passed() != (len(tt.want) == 0) {
 				t.Errorf("incorrect overall result: %+v", result)

@@ -84,6 +84,11 @@ func check(ctx context.Context, target Target, lookup func(context.Context, stri
 		hsts = checkError("HSTS", fmt.Errorf("HTTPS unavailable: %w", err))
 	} else {
 		https.Detail = "certificate valid; " + response.Status
+		if response.TLS != nil && len(response.TLS.PeerCertificates) > 0 {
+			exp := response.TLS.PeerCertificates[0].NotAfter.UTC()
+			days := int(time.Until(exp).Hours() / 24)
+			https.Detail = fmt.Sprintf("certificate valid; expires %s (%dd); %s", exp.Format(time.RFC3339), days, response.Status)
+		}
 		hsts = checkHSTS(response.Header.Values("Strict-Transport-Security"))
 	}
 
