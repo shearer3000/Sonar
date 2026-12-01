@@ -1,0 +1,212 @@
+# Beacon design
+
+Status: 🟠 Draft, awaiting approval before implementation.
+
+## Purpose
+
+Beacon is an internal Go website diagnostics tool. Its initial interface is a
+command-line application used to check websites day to day. Most logic belongs
+in a reusable Go package, independent of the CLI.
+
+The first target is `www.terabyte.co.nz`. Targets will initially be hardwired.
+
+This document covers the initial scope only. Deferred ideas and follow-up work
+are recorded in [future-plans.md](future-plans.md) and are not currently in scope.
+
+## Initial scope
+
+### Public hosting addresses
+
+- Resolve and display all public DNS A and AAAA addresses for the target.
+- Report DNS failures explicitly.
+- Label these as public addresses, not necessarily origin server addresses:
+  they may belong to a CDN, reverse proxy, or load balancer.
+
+### Origin hosting address
+
+- Represent public-facing and origin addresses separately.
+- Allow a known origin address to be supplied in the hardwired target metadata.
+  Identify it as configured information, not an independently verified discovery.
+- Display `UNKNOWN` when the origin is not known. This is informational and does
+  not make the site fail.
+- Do not infer the origin from public DNS or response headers alone.
+
+### HTTPS and HSTS
+
+- Request the target over HTTPS with normal certificate and hostname validation.
+- Report TLS or connection failures explicitly; never disable certificate
+  verification to obtain a passing result.
+- Pass the HSTS check when the target's HTTPS response contains a valid
+  `Strict-Transport-Security` policy with `max-age > 0`.
+- Treat a missing, invalid, or disabled policy (`max-age=0`) as a failed check.
+- Display the policy duration and whether `includeSubDomains` and `preload`
+  directives are present. These directives are not required for the initial
+  passing policy.
+- Attribute a policy to the hostname that actually returned it. A redirect to a
+  different hostname must not make the original hostname appear to send HSTS.
+
+HSTS and HTTP redirects are separate protections. HSTS tells a browser to use
+HTTPS after it has learned the policy over a valid HTTPS connection. It does not
+guarantee protection on a first visit unless the hostname is covered by browser
+preloading. The presence of the `preload` directive alone does not establish
+membership in a browser preload list.
+
+### HTTP-to-HTTPS redirects
+
+- Request the HTTP version of the target and inspect its redirect chain.
+- Report whether it reaches HTTPS, the redirect chain, and the final destination.
+- Detect redirect loops, excessive redirects, and HTTPS-to-HTTP downgrades.
+- Report an HTTP response that does not redirect to HTTPS as a failed check.
+- Keep this finding separate from the HSTS result.
+
+## CLI experience
+
+### Initial commands
+
+```text
+beacon
+beacon --site www.terabyte.co.nz
+```
+
+With no site selector, check all hardwired targets. `--site` checks only the
+specified hostname, including a hostname outside the hardwired list, using the
+same checks.
+
+### Progressive site reports
+
+The default output is a compact report for each site rather than one wide table.
+This accommodates multiple addresses and diagnostic explanations as the target
+list grows to approximately 30 sites.
+
+Print a complete site report as that site's checks finish. Checks may use bounded
+concurrency, but output from different sites must not interleave.
+
+Illustrative output only; these are not live results:
+
+```text
+www.example.com                         FAIL
+  Public IPs    192.0.2.10
+  Origin IP     UNKNOWN
+  HTTPS         PASS - certificate valid
+  HTTP redirect PASS - redirects to HTTPS
+  HSTS          FAIL - header missing
+
+www.example.org                         PASS
+  Public IPs    198.51.100.20
+  Origin IP     UNKNOWN
+  HTTPS         PASS - certificate valid
+  HTTP redirect PASS - redirects to HTTPS
+  HSTS          PASS - max-age=31536000
+
+Finished: 2 sites - 1 passed - 1 failed
+```
+
+- Use explicit labels such as `PASS`, `FAIL`, `ERROR`, and `UNKNOWN`; do not rely
+  on colour alone.
+- Distinguish an observed policy failure from a check that could not execute.
+  Both prevent a required check from passing.
+- Show actionable explanations beneath each site and a final run summary.
+- Avoid prompts in the default mode so it also works under a scheduler.
+- Keep operational diagnostics separate from report output, using stderr where
+  appropriate.
+
+The initial CLI is non-interactive. Progressive output does not require a
+persistent interactive UI.
+
+### Exit behaviour
+
+- `0`: the run completed and all required checks passed.
+- `1`: one or more required site checks failed or could not be completed.
+- `2`: invalid invocation or a run-level execution failure.
+
+An unknown optional origin address does not affect the exit code. One site's
+failure must not stop checks for the remaining sites.
+
+A completed run can contain failed checks or errors. Completion means all
+planned site checks finished; cancellation or an overall timeout must be
+represented as an incomplete run, not a successful one.
+
+## Architecture
+
+```text
+Targets -> Checks -> Structured results -> Terminal renderer
+```
+
+### Reusable checking package
+
+- Accept explicit targets and a `context.Context`.
+- Resolve addresses, execute checks, and return typed, structured results.
+- Include target identity, findings, diagnostic details, errors, and check times.
+- Represent known origin addresses and their configured source separately from
+  observed public addresses.
+- Distinguish required health checks from informational findings.
+- Support cancellation and bounded network operations.
+- Contain no printing, terminal formatting, colour, prompts, or HTML generation.
+
+Batch orchestration should track run start and finish times, completion state,
+and per-site results. Progress delivery must allow a CLI to display completed
+sites without waiting for the entire batch, while retaining results for a
+final run summary. The exact API can be settled during implementation.
+
+### Thin CLI
+
+The CLI owns argument handling, hardwired target selection, execution,
+presentation, and process exit codes. A future interface should not need to
+invoke the CLI or parse its text output to reuse the checking logic.
+
+Proposed layout:
+
+```text
+go.mod
+healthcheck/
+    types.go
+    check.go
+    dns.go
+    http.go
+cmd/beacon/
+    main.go
+    targets.go
+    report.go
+```
+
+Tests live alongside the relevant Go packages. Prefer the standard library
+initially; do not introduce a plugin framework or generic configuration system.
+
+## Validation plan
+
+Use focused Go tests with controlled DNS responses and local HTTP/TLS servers,
+rather than depending on a live public site for automated correctness tests.
+
+Cover:
+
+- Multiple public addresses, DNS errors, and an unknown origin.
+- Valid, missing, malformed, and disabled HSTS policies.
+- Redirect success, missing redirects, loops, downgrades, and cross-host policy
+  attribution.
+- TLS validation errors, timeouts, and cancellation.
+- Continuing after a site failure and producing the correct aggregate exit code.
+- Readable, non-interleaved site reports.
+
+Once implemented, run a live smoke check against `www.terabyte.co.nz` separately
+from the deterministic test suite.
+
+## Delivery order
+
+1. Define targets and structured check results.
+2. Implement public DNS, HTTPS, HSTS, and HTTP redirect checks.
+3. Add progressive terminal reports, single-site selection, and exit codes.
+4. Validate the initial CLI and document its usage.
+
+## Architecture decision records
+
+Record accepted architectural, platform, and content-model decisions as
+individual Markdown files in [adr/](adr/), named `NNNN-short-title.md`. Each ADR
+must include date, status, context, decision, and consequences. Supersede earlier
+decisions rather than silently rewriting their history.
+
+Technology candidates and RFD proposals remain unapproved until recorded in an
+accepted ADR. Describing an option or recommendation in this design document does
+not make it an accepted decision.
+
+This document describes the proposed scope and direction. It is not approval to
+start coding; implementation begins after the initial specification is confirmed.
