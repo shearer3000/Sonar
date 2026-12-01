@@ -40,7 +40,7 @@ func TestRun(t *testing.T) {
 				t.Fatalf("code=%d, host=%q; want %d, %q; diagnostics=%s", code, called, tt.code, tt.host, &diagnostics)
 			}
 			if tt.host != "" {
-				for _, text := range []string{tt.host, "Origin IP", "UNKNOWN", "HSTS", "Finished: 1 sites"} {
+				for _, text := range []string{"PASS ok  WARN warning  FAIL policy failed  ERROR error or missing", tt.host, "Origin IP", "UNKNOWN", "HSTS", "Finished: 1 sites"} {
 					if !strings.Contains(out.String(), text) {
 						t.Errorf("output missing %q:\n%s", text, &out)
 					}
@@ -53,6 +53,22 @@ func TestRun(t *testing.T) {
 				t.Error("redirected output must not contain colour escapes")
 			}
 		})
+	}
+}
+
+func TestPrintLegendColors(t *testing.T) {
+	for _, color := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := printLegend(&out, color); err != nil {
+			t.Fatal(err)
+		}
+		want := "PASS ok  WARN warning  FAIL policy failed  ERROR error or missing\n\n"
+		if color {
+			want = "\x1b[32mPASS\x1b[0m ok  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[38;5;208mFAIL\x1b[0m policy failed  \x1b[31mERROR\x1b[0m error or missing\n\n"
+		}
+		if out.String() != want {
+			t.Errorf("color=%t: got %q, want %q", color, out.String(), want)
+		}
 	}
 }
 
