@@ -1,0 +1,9 @@
+# Architectural Decision Records
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| 0001 | [Initial Go CLI proof of concept](0001-initial-cli.md) | 🟢 accepted |
+| 0002 | [Content-Security-Policy (CSP) presence check](0002-csp-check.md) | 🟢 accepted |
+| 0003 | [Authoritative DNS nameserver lookup](0003-dns-authority-lookup.md) | 🟢 accepted |
+| 0004 | [Dedicated security headers module and expanded header checks](0004-security-headers.md) | 🟢 accepted |
+| 0005 | [Extended security header checks (disclosure, cookies, CORS, cross-origin, and CSP hygiene)](0005-extended-security-headers.md) | 🟡 proposed |
