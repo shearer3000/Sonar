@@ -1,0 +1,105 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/shearer3000/Beacon/healthcheck"
+)
+
+var defaultTargets = []healthcheck.Target{{Host: "www.terabyte.co.nz"}}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, healthcheck.Check)
+	stop()
+	os.Exit(code)
+}
+
+func run(ctx context.Context, args []string, out, errOut io.Writer, check func(context.Context, healthcheck.Target) healthcheck.Result) int {
+	flags := flag.NewFlagSet("beacon", flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	site := flags.String("site", "", "Check only this hostname")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(errOut, "Unexpected arguments; use beacon --site hostname")
+		return 2
+	}
+	targets := defaultTargets
+	siteSelected := false
+	flags.Visit(func(f *flag.Flag) { siteSelected = siteSelected || f.Name == "site" })
+	if siteSelected {
+		address, err := url.Parse("https://" + *site)
+		if err != nil || *site == "" || address.Host != *site || address.Hostname() != *site ||
+			address.User != nil || address.Path != "" || address.RawQuery != "" || address.Fragment != "" {
+			fmt.Fprintln(errOut, "--site requires a hostname, not a URL, path, or port")
+			return 2
+		}
+		targets = []healthcheck.Target{{Host: *site}}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	started := time.Now()
+	var results []healthcheck.Result
+	failed := 0
+	for _, target := range targets {
+		if ctx.Err() != nil {
+			break
+		}
+		result := check(ctx, target)
+		results = append(results, result)
+		if !result.Passed() {
+			failed++
+		}
+		if err := printResult(out, result); err != nil {
+			fmt.Fprintln(errOut, "Cannot write report:", err)
+			return 2
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		fmt.Fprintf(errOut, "Run incomplete: checked %d of %d sites: %v\n", len(results), len(targets), err)
+		return 2
+	}
+	if _, err := fmt.Fprintf(out, "Finished: %d sites - %d passed - %d failed (%s)\n",
+		len(results), len(results)-failed, failed, time.Since(started).Round(time.Millisecond)); err != nil {
+		fmt.Fprintln(errOut, "Cannot write summary:", err)
+		return 2
+	}
+	if failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+func printResult(out io.Writer, result healthcheck.Result) error {
+	var text strings.Builder
+	status := healthcheck.Pass
+	if !result.Passed() {
+		status = healthcheck.Fail
+	}
+	fmt.Fprintf(&text, "%-38s %s\n", result.Target.Host, status)
+	origin := "UNKNOWN"
+	if result.Target.OriginIP != "" {
+		origin = result.Target.OriginIP + " (configured)"
+	}
+	fmt.Fprintf(&text, "  %-13s %s\n", "Origin IP", origin)
+	for _, finding := range result.Findings {
+		fmt.Fprintf(&text, "  %-13s %s - %s\n", finding.Name, finding.Status, finding.Detail)
+	}
+	_, err := fmt.Fprintln(out, text.String())
+	return err
+}

@@ -1,0 +1,106 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/shearer3000/Beacon/healthcheck"
+)
+
+func TestRun(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		fail bool
+		code int
+		host string
+	}{
+		{"default", nil, false, 0, "www.terabyte.co.nz"},
+		{"single site", []string{"--site", "example.com"}, false, 0, "example.com"},
+		{"failed check", nil, true, 1, "www.terabyte.co.nz"},
+		{"URL is not a hostname", []string{"--site", "https://example.com"}, false, 2, ""},
+		{"port is not a hostname", []string{"--site", "example.com:443"}, false, 2, ""},
+		{"empty hostname", []string{"--site", ""}, false, 2, ""},
+		{"unexpected argument", []string{"example.com"}, false, 2, ""},
+		{"unknown flag", []string{"--no-such-flag"}, false, 2, ""},
+		{"help", []string{"--help"}, false, 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, diagnostics bytes.Buffer
+			called := ""
+			code := run(context.Background(), tt.args, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
+				called = target.Host
+				return testResult(target, tt.fail)
+			})
+			if code != tt.code || called != tt.host {
+				t.Fatalf("code=%d, host=%q; want %d, %q; diagnostics=%s", code, called, tt.code, tt.host, &diagnostics)
+			}
+			if tt.host != "" {
+				for _, text := range []string{tt.host, "Origin IP", "UNKNOWN", "HSTS", "Finished: 1 sites"} {
+					if !strings.Contains(out.String(), text) {
+						t.Errorf("output missing %q:\n%s", text, &out)
+					}
+				}
+			}
+			if code == 2 && diagnostics.Len() == 0 {
+				t.Error("invalid invocation needs an explanation")
+			}
+		})
+	}
+}
+
+func TestRunContinuesAfterFailure(t *testing.T) {
+	original := defaultTargets
+	defaultTargets = []healthcheck.Target{{Host: "bad.test"}, {Host: "good.test", OriginIP: "192.0.2.2"}}
+	t.Cleanup(func() { defaultTargets = original })
+	var out, diagnostics bytes.Buffer
+	code := run(context.Background(), nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
+		return testResult(target, target.Host == "bad.test")
+	})
+	if code != 1 || !strings.Contains(out.String(), "2 sites - 1 passed - 1 failed") ||
+		!strings.Contains(out.String(), "192.0.2.2 (configured)") ||
+		strings.Index(out.String(), "bad.test") >= strings.Index(out.String(), "good.test") {
+		t.Fatalf("code=%d, output:\n%s\ndiagnostics: %s", code, &out, &diagnostics)
+	}
+}
+
+func TestRunCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var out, diagnostics bytes.Buffer
+	code := run(ctx, nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
+		cancel()
+		return testResult(target, true)
+	})
+	if code != 2 || !strings.Contains(diagnostics.String(), "Run incomplete") || strings.Contains(out.String(), "Finished:") {
+		t.Fatalf("code=%d, output=%s, diagnostics=%s", code, &out, &diagnostics)
+	}
+}
+
+func TestRunOutputFailure(t *testing.T) {
+	var diagnostics bytes.Buffer
+	code := run(context.Background(), nil, brokenWriter{}, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
+		return testResult(target, false)
+	})
+	if code != 2 || !strings.Contains(diagnostics.String(), "Cannot write report") {
+		t.Fatalf("code=%d, diagnostics=%s", code, &diagnostics)
+	}
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("output closed") }
+
+func testResult(target healthcheck.Target, fail bool) healthcheck.Result {
+	status := healthcheck.Pass
+	if fail {
+		status = healthcheck.Fail
+	}
+	return healthcheck.Result{
+		Target:   target,
+		Findings: []healthcheck.Finding{{Name: "HSTS", Status: status, Detail: "test policy"}},
+	}
+}

@@ -1,6 +1,6 @@
 # Beacon design
 
-Status: 🟠 Draft, awaiting approval before implementation.
+Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md).
 
 ## Purpose
 
@@ -154,19 +154,14 @@ The CLI owns argument handling, hardwired target selection, execution,
 presentation, and process exit codes. A future interface should not need to
 invoke the CLI or parse its text output to reuse the checking logic.
 
-Proposed layout:
+PoC layout (keep files together until splitting is useful):
 
 ```text
 go.mod
 healthcheck/
-    types.go
     check.go
-    dns.go
-    http.go
 cmd/beacon/
     main.go
-    targets.go
-    report.go
 ```
 
 Tests live alongside the relevant Go packages. Prefer the standard library
@@ -208,5 +203,5 @@ Technology candidates and RFD proposals remain unapproved until recorded in an
 accepted ADR. Describing an option or recommendation in this design document does
 not make it an accepted decision.
 
-This document describes the proposed scope and direction. It is not approval to
-start coding; implementation begins after the initial specification is confirmed.
+The initial PoC implementation is approved. Changes beyond this scope require
+separate approval.
