@@ -6,7 +6,7 @@ Status: Accepted
 
 ## Context
 
-Beacon currently resolves public A/AAAA records and displays configured origin
+Sonar currently resolves public A/AAAA records and displays configured origin
 IPs (see [ADR 0001](0001-initial-cli.md) and [ADR 0002](0002-csp-check.md)),
 but does not show which provider or organisation hosts authoritative DNS for a
 target domain. Knowing the DNS authority gives operators a quick, human-friendly

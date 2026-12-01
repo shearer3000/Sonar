@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shearer3000/Beacon/healthcheck"
+	"github.com/shearer3000/Sonar/healthcheck"
 )
 
 var defaultTargets = []healthcheck.Target{
@@ -29,7 +29,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, out, errOut io.Writer, check func(context.Context, healthcheck.Target) healthcheck.Result) int {
-	flags := flag.NewFlagSet("beacon", flag.ContinueOnError)
+	flags := flag.NewFlagSet("sonar", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	site := flags.String("site", "", "Check only this hostname")
 	if err := flags.Parse(args); err != nil {
@@ -39,7 +39,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(errOut, "Unexpected arguments; use beacon --site hostname")
+		fmt.Fprintln(errOut, "Unexpected arguments; use sonar --site hostname")
 		return 2
 	}
 	targets := defaultTargets

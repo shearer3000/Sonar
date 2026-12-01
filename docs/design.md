@@ -1,10 +1,10 @@
-# Beacon design
+# Sonar design
 
 Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md), [ADR 0002](adr/0002-csp-check.md), and [ADR 0003](adr/0003-dns-authority-lookup.md).
 
 ## Purpose
 
-Beacon is an internal Go website diagnostics tool. Its initial interface is a
+Sonar is an internal Go website diagnostics tool. Its initial interface is a
 command-line application used to check websites day to day. Most logic belongs
 in a reusable Go package, independent of the CLI.
 
@@ -86,8 +86,8 @@ membership in a browser preload list.
 ### Initial commands
 
 ```text
-beacon
-beacon --site www.terabyte.co.nz
+sonar
+sonar --site www.terabyte.co.nz
 ```
 
 With no site selector, check all hardwired targets. `--site` checks only the
@@ -182,7 +182,7 @@ PoC layout (keep files together until splitting is useful):
 go.mod
 healthcheck/
     check.go
-cmd/beacon/
+cmd/sonar/
     main.go
 ```
 

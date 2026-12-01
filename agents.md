@@ -1,6 +1,6 @@
 # Project guidance
 
-Beacon is an internal Go website diagnostics CLI. Initial checks cover public IPs, HTTPS, HSTS, and HTTP-to-HTTPS redirects,
+Sonar is an internal Go website diagnostics CLI. Initial checks cover public IPs, HTTPS, HSTS, and HTTP-to-HTTPS redirects,
 with progressive per-site terminal reports.
 
 ## Required context

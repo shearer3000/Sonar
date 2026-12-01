@@ -6,7 +6,7 @@ Status: Accepted
 
 ## Context
 
-Beacon currently checks public DNS addresses, verified HTTPS, HTTP-to-HTTPS
+Sonar currently checks public DNS addresses, verified HTTPS, HTTP-to-HTTPS
 redirects, and HSTS (see [ADR 0001](0001-initial-cli.md)). Adding a basic CSP
 presence check extends security-header visibility while keeping the
 implementation small and free of third-party dependencies.

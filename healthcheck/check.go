@@ -122,7 +122,7 @@ func getHeaders(ctx context.Context, client *http.Client, address string) (*http
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("User-Agent", "Beacon/0.1")
+	request.Header.Set("User-Agent", "Sonar/0.1")
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err

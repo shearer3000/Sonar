@@ -18,10 +18,10 @@ Run these commands from the repository root with Go installed.
 
 | Command | Purpose |
 | --- | --- |
-| `go run .\cmd\beacon` | Check all hardwired sites. |
-| `go run .\cmd\beacon --site example.com` | Check one hostname instead. |
-| `go run .\cmd\beacon --help` | Show available flags. |
-| `go build -o beacon.exe .\cmd\beacon` | Build a standalone CLI; run it with `.\beacon.exe`. |
+| `go run .\cmd\sonar` | Check all hardwired sites. |
+| `go run .\cmd\sonar --site example.com` | Check one hostname instead. |
+| `go run .\cmd\sonar --help` | Show available flags. |
+| `go build -o sonar.exe .\cmd\sonar` | Build a standalone CLI; run it with `.\sonar.exe`. |
 | `go test ./...` | Run the automated tests. |
 
 Results stream site by site. Unknown origin addresses are informational; public

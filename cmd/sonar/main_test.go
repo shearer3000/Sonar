@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shearer3000/Beacon/healthcheck"
+	"github.com/shearer3000/Sonar/healthcheck"
 )
 
 func TestRun(t *testing.T) {

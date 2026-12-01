@@ -6,13 +6,13 @@ Status: Accepted
 
 ## Context
 
-Beacon needs a small internal website diagnostics CLI. The initial specification
+Sonar needs a small internal website diagnostics CLI. The initial specification
 has been approved for implementation as a concise proof of concept.
 
 ## Decision
 
 - Use Go and its standard library, with reusable checks in `healthcheck` and
-  terminal presentation in `cmd/beacon`.
+  terminal presentation in `cmd/sonar`.
 - Start with hardwired targets, including `www.terabyte.co.nz`, and a `--site`
   override. Check DNS addresses, verified HTTPS, HSTS, and HTTP redirects.
 - Display complete site reports progressively. Run sites sequentially for now.

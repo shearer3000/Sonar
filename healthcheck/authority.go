@@ -313,7 +313,7 @@ func fetchRDAPOwner(ctx context.Context, client *http.Client, endpoint string) s
 		return ""
 	}
 	req.Header.Set("Accept", "application/rdap+json, application/json")
-	req.Header.Set("User-Agent", "Beacon/0.1")
+	req.Header.Set("User-Agent", "Sonar/0.1")
 	resp, err := client.Do(req)
 	if err != nil {
 		return ""

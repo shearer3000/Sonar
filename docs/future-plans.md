@@ -1,4 +1,4 @@
-# Beacon future plans
+# Sonar future plans
 
 Status: Deferred; outside the initial scope.
 
@@ -12,10 +12,10 @@ remain unapproved until recorded in an accepted ADR.
 A later command could generate a self-contained static report:
 
 ```text
-beacon --format html --output report.html
+sonar --format html --output report.html
 ```
 
-An external scheduler, such as cron, would run Beacon and make the output
+An external scheduler, such as cron, would run Sonar and make the output
 available to the team. Scheduling and hosting the report would remain external
 responsibilities.
 
