@@ -49,7 +49,46 @@ func TestRun(t *testing.T) {
 			if code == 2 && diagnostics.Len() == 0 {
 				t.Error("invalid invocation needs an explanation")
 			}
+			if strings.Contains(out.String(), "\x1b[") {
+				t.Error("redirected output must not contain colour escapes")
+			}
 		})
+	}
+}
+
+func TestPrintResultColors(t *testing.T) {
+	result := healthcheck.Result{
+		Target: healthcheck.Target{Host: "example.com"},
+		Findings: []healthcheck.Finding{
+			{Name: "Public IPs", Status: healthcheck.Pass, Detail: "192.0.2.1"},
+			{Name: "HSTS", Status: healthcheck.Fail, Detail: "header missing"},
+			{Name: "HTTPS", Status: healthcheck.Error, Detail: "connection failed"},
+		},
+	}
+	for _, color := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := printResult(&out, result, color); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"PASS - 192.0.2.1", "FAIL - header missing", "ERROR - connection failed"}
+		if color {
+			want = []string{
+				"\x1b[32mPASS\x1b[0m - 192.0.2.1",
+				"\x1b[38;5;208mFAIL\x1b[0m - header missing",
+				"\x1b[31mERROR\x1b[0m - connection failed",
+				"example.com                            \x1b[38;5;208mFAIL\x1b[0m\n",
+			}
+		} else if strings.Contains(out.String(), "\x1b[") {
+			t.Error("plain reports must not contain colour escapes")
+		}
+		for _, text := range want {
+			if !strings.Contains(out.String(), text) {
+				t.Errorf("color=%t: missing %q in %q", color, text, out.String())
+			}
+		}
+		if !strings.Contains(out.String(), "UNKNOWN") {
+			t.Error("unknown origin must remain visible")
+		}
 	}
 }
 

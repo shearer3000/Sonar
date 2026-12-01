@@ -29,6 +29,9 @@ addresses may belong to a CDN or proxy. HSTS and HTTP redirects are checked
 separately. HTTP requests time out after 10 seconds, sites after 30 seconds, and
 the whole run after five minutes. Press Ctrl+C to cancel.
 
+Terminal statuses are green for `PASS`, orange for `FAIL`, and red for `ERROR`.
+Redirected output stays plain; set `NO_COLOR=1` to disable colour in the terminal.
+
 The CLI exits with `0` when required checks pass, `1` for failed/errored site
 checks, or `2` for invalid invocation or an incomplete/failed run. `go run` may
 wrap nonzero exit codes; use the built executable when scripting.

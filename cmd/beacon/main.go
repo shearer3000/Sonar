@@ -51,6 +51,16 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		targets = []healthcheck.Target{{Host: *site}}
 	}
 
+	color := false
+	if file, ok := out.(*os.File); ok && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" {
+		info, err := file.Stat()
+		if err != nil {
+			fmt.Fprintln(errOut, "Cannot inspect output:", err)
+			return 2
+		}
+		color = info.Mode()&os.ModeCharDevice != 0
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	started := time.Now()
@@ -65,7 +75,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		if !result.Passed() {
 			failed++
 		}
-		if err := printResult(out, result); err != nil {
+		if err := printResult(out, result, color); err != nil {
 			fmt.Fprintln(errOut, "Cannot write report:", err)
 			return 2
 		}
@@ -85,21 +95,39 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 	return 0
 }
 
-func printResult(out io.Writer, result healthcheck.Result) error {
+func printResult(out io.Writer, result healthcheck.Result, color bool) error {
 	var text strings.Builder
 	status := healthcheck.Pass
 	if !result.Passed() {
 		status = healthcheck.Fail
 	}
-	fmt.Fprintf(&text, "%-38s %s\n", result.Target.Host, status)
+	fmt.Fprintf(&text, "%-38s %s\n", result.Target.Host, formatStatus(status, color))
 	origin := "UNKNOWN"
 	if result.Target.OriginIP != "" {
 		origin = result.Target.OriginIP + " (configured)"
 	}
 	fmt.Fprintf(&text, "  %-13s %s\n", "Origin IP", origin)
 	for _, finding := range result.Findings {
-		fmt.Fprintf(&text, "  %-13s %s - %s\n", finding.Name, finding.Status, finding.Detail)
+		fmt.Fprintf(&text, "  %-13s %s - %s\n", finding.Name, formatStatus(finding.Status, color), finding.Detail)
 	}
 	_, err := fmt.Fprintln(out, text.String())
 	return err
+}
+
+func formatStatus(status healthcheck.Status, color bool) string {
+	if !color {
+		return string(status)
+	}
+	var code string
+	switch status {
+	case healthcheck.Pass:
+		code = "32"
+	case healthcheck.Fail:
+		code = "38;5;208"
+	case healthcheck.Error:
+		code = "31"
+	default:
+		return string(status)
+	}
+	return "\x1b[" + code + "m" + string(status) + "\x1b[0m"
 }
