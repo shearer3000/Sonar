@@ -8,5 +8,5 @@
 | 0004 | [Dedicated security headers module and expanded header checks](0004-security-headers.md) | 🟢 accepted |
 | 0005 | [Extended security header checks (disclosure, cookies, CORS, cross-origin, and CSP hygiene)](0005-extended-security-headers.md) | 🟡 proposed |
 | 0006 | [Certificate expiry warnings](0006-certificate-expiry-warning.md) | 🟢 accepted |
-| 0007 | [TLS connection diagnostics from the existing HTTPS response](0007-tls-connection-diagnostics.md) | 🟡 proposed |
+| 0007 | [TLS connection diagnostics from the existing HTTPS response](0007-tls-connection-diagnostics.md) | 🟢 accepted |
 | 0008 | [Additional low-cost diagnostics (domain expiry, legacy TLS, security.txt, email authentication, apex/www consistency)](0008-additional-low-cost-diagnostics.md) | 🟡 proposed |

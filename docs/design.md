@@ -48,6 +48,15 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
   (yellow, advisory; does not fail the site) at 30 days or less, and `WARN`
   (orange; fails the site) at 14 days or less (see
   [ADR 0006](adr/0006-certificate-expiry-warning.md)).
+- When HTTPS succeeds, report a `TLS` finding with the negotiated TLS version,
+  leaf key type and size, issuer, and HTTP protocol (for example `h2`), and a
+  `Response time` finding (see
+  [ADR 0007](adr/0007-tls-connection-diagnostics.md)). TLS versions below 1.2,
+  RSA keys under 2048 bits, and ECDSA curves weaker than P-256 are `WARN`. A
+  response time over 3 seconds is `NOTICE`.
+- When the handshake fails because the server does not support TLS 1.2 or
+  newer, explain this in the HTTPS `ERROR` detail. Never lower the client's
+  minimum TLS version.
 - Pass the HSTS check when the target's HTTPS response contains a valid
   `Strict-Transport-Security` policy with `max-age > 0`.
 - Treat a missing, invalid, or disabled policy (`max-age=0`) as a failed check.

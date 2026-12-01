@@ -96,21 +96,29 @@ func check(
 
 	noRedirects := *client
 	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	requested := time.Now()
 	response, err := getHeaders(ctx, &noRedirects, "https://"+target.Host)
+	elapsed := time.Since(requested)
 	https := Finding{Name: "HTTPS", Status: Pass}
-	var securityHeaders []Finding
+	var connection, securityHeaders []Finding
 	if err != nil {
-		https = checkError("HTTPS", err)
+		https = httpsError(err)
 		securityHeaders = securityHeaderErrors(err)
 	} else {
 		https.Detail = "certificate valid; " + response.Status
-		if response.TLS != nil && len(response.TLS.PeerCertificates) > 0 {
-			https = certificateExpiry(response.TLS.PeerCertificates[0].NotAfter, time.Now(), response.Status)
+		if response.TLS != nil {
+			if len(response.TLS.PeerCertificates) > 0 {
+				https = certificateExpiry(response.TLS.PeerCertificates[0].NotAfter, time.Now(), response.Status)
+			}
+			connection = append(connection, tlsFinding(response))
 		}
+		connection = append(connection, responseTimeFinding(elapsed))
 		securityHeaders = checkSecurityHeaders(response.Header)
 	}
 
-	result.Findings = append([]Finding{dns, https, checkRedirect(ctx, &noRedirects, target.Host)}, securityHeaders...)
+	result.Findings = append([]Finding{dns, https}, connection...)
+	result.Findings = append(result.Findings, checkRedirect(ctx, &noRedirects, target.Host))
+	result.Findings = append(result.Findings, securityHeaders...)
 	result.DNSAuthority = <-authorityCh
 	return result
 }

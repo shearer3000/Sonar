@@ -2,7 +2,7 @@
 
 Date: 2026-12-02
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -41,8 +41,10 @@ the HTTPS `ERROR` already reports the failure.
   detail with
   `server does not support TLS 1.2 or newer (Sonar requires TLS 1.2+)`
   and keep the original error after it for diagnosis. Detect this when either:
-  - the server sends a `protocol_version` alert: `errors.As` finds a
-    `tls.AlertError` with value 70; or
+  - the server sends a `protocol_version` alert. Over TCP, Go reports this as a
+    `*net.OpError` with `Op` `remote error` and the message
+    `tls: protocol version not supported`, not as a `tls.AlertError`. Also
+    accept a `tls.AlertError` with value 70 (returned by QUIC connections); or
   - the server selects a version the client did not offer: Go reports
     `tls: server selected unsupported protocol version`. Go has no typed error
     for this case, so match the error text.
@@ -81,9 +83,8 @@ Inspect `response.TLS.PeerCertificates[0]`:
   handshake.
 - `PASS` (green): at or under the threshold.
 - `NOTICE` (yellow, advisory; does not fail the site): over the threshold.
-- Proposed threshold: 3 seconds, set as a fixed constant in
-  `healthcheck/check.go` and not configurable in this release (value to be
-  confirmed on acceptance).
+- Threshold: 3 seconds, set as a fixed constant in `healthcheck/tls.go` and
+  not configurable in this release.
 - Timing is measured from a single request. It is a coarse health signal, not
   a performance benchmark.
 
@@ -91,10 +92,13 @@ Inspect `response.TLS.PeerCertificates[0]`:
 
 - Add a `TLS` finding that combines the TLS version and certificate rules. Its
   status is the worse of the two results. Example detail:
-  `TLS 1.3; ECDSA P-256; issuer Let's Encrypt E6; HTTP/2.0 (h2)`.
+  `TLS 1.3; ECDSA P-256; issuer Let's Encrypt E6; HTTP/2.0 (h2)`. When the
+  issuer's common name already starts with its organisation name, show only
+  the common name to avoid repetition.
 - Add a separate `Response time` finding, for example `PASS - 412ms`.
 - Keep the existing `HTTPS` finding unchanged: certificate validity, expiry,
   and the response status line.
+- Implement these rules in `healthcheck/tls.go`.
 
 ## Consequences
 
@@ -105,7 +109,6 @@ Inspect `response.TLS.PeerCertificates[0]`:
   result for undersized keys.
 - Response times vary between runs and networks, so the threshold maps to
   `NOTICE` rather than a failing status.
-- Tests can use `httptest` TLS servers with controlled keys and protocol
-  settings, in line with the validation plan in [design.md](../design.md).
-- Remains `Proposed` until reviewed and accepted. This ADR includes no code
-  changes.
+- Tests use `httptest` TLS servers and constructed connection states with
+  controlled keys and protocol settings, in line with the validation plan in
+  [design.md](../design.md).

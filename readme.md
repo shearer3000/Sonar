@@ -9,8 +9,8 @@
         ███▀
 ```
 
-Internal Go website diagnostics: public IPs, verified HTTPS, HSTS, CSP, and
-HTTP-to-HTTPS redirects. No third-party dependencies.
+Internal Go website diagnostics: public IPs, verified HTTPS, TLS details, HSTS,
+CSP, and HTTP-to-HTTPS redirects. No third-party dependencies.
 
 ## CLI user guide
 
@@ -36,6 +36,11 @@ plain, or set `NO_COLOR=1` to disable colour):
 
 HTTPS certificates expiring within 30 days report `NOTICE` (advisory, does not
 fail the site); within 14 days they report `WARN`.
+
+The `TLS` row shows the negotiated TLS version, certificate key, issuer, and
+HTTP protocol. TLS below 1.2 or a weak key (RSA under 2048 bits, ECDSA weaker
+than P-256) reports `WARN`. `Response time` reports `NOTICE` above 3 seconds.
+Servers that only support TLS 1.0/1.1 fail HTTPS with an explanatory `ERROR`.
 
 The CLI exits with `0` when required checks pass, `1` for failed/errored site
 checks, or `2` for invalid invocation or an incomplete/failed run. `go run` may

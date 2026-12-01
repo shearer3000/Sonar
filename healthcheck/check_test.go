@@ -119,7 +119,12 @@ func TestCheck(t *testing.T) {
 				return []*net.NS{{Host: "aria.ns.cloudflare.com."}}, nil
 			}
 			result := check(context.Background(), Target{Host: "example.test"}, lookup, lookupNS, client, "")
-			if len(result.Findings) != 3+len(securityHeaderNames) {
+			wantFindings := 5 + len(securityHeaderNames)
+			if tt.untrusted {
+				// TLS and Response time are omitted when HTTPS fails.
+				wantFindings = 3 + len(securityHeaderNames)
+			}
+			if len(result.Findings) != wantFindings {
 				t.Fatalf("missing checks: %+v", result)
 			}
 			for _, finding := range result.Findings {
@@ -133,6 +138,9 @@ func TestCheck(t *testing.T) {
 				}
 				if finding.Name == "HTTPS" && want == Pass && !strings.Contains(finding.Detail, "expires ") {
 					t.Errorf("HTTPS detail missing certificate expiry: %q", finding.Detail)
+				}
+				if finding.Name == "TLS" && !strings.Contains(finding.Detail, "TLS 1.3; RSA 2048; issuer ") {
+					t.Errorf("TLS detail missing version, key, or issuer: %q", finding.Detail)
 				}
 			}
 			if result.Passed() != (len(tt.want) == 0) {
