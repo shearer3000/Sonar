@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,36 +13,48 @@ import (
 )
 
 func TestRun(t *testing.T) {
+	defaultHosts := []string{
+		"www.terabyte.co.nz",
+		"www.buddlefindlay.com",
+		"www.queenstownairport.co.nz",
+	}
 	tests := []struct {
-		name string
-		args []string
-		fail bool
-		code int
-		host string
+		name  string
+		args  []string
+		fail  bool
+		code  int
+		hosts []string
 	}{
-		{"default", nil, false, 0, "www.terabyte.co.nz"},
-		{"single site", []string{"--site", "example.com"}, false, 0, "example.com"},
-		{"failed check", nil, true, 1, "www.terabyte.co.nz"},
-		{"URL is not a hostname", []string{"--site", "https://example.com"}, false, 2, ""},
-		{"port is not a hostname", []string{"--site", "example.com:443"}, false, 2, ""},
-		{"empty hostname", []string{"--site", ""}, false, 2, ""},
-		{"unexpected argument", []string{"example.com"}, false, 2, ""},
-		{"unknown flag", []string{"--no-such-flag"}, false, 2, ""},
-		{"help", []string{"--help"}, false, 0, ""},
+		{"default", nil, false, 0, defaultHosts},
+		{"single site", []string{"--site", "example.com"}, false, 0, []string{"example.com"}},
+		{"failed check", nil, true, 1, defaultHosts},
+		{"URL is not a hostname", []string{"--site", "https://example.com"}, false, 2, nil},
+		{"port is not a hostname", []string{"--site", "example.com:443"}, false, 2, nil},
+		{"empty hostname", []string{"--site", ""}, false, 2, nil},
+		{"unexpected argument", []string{"example.com"}, false, 2, nil},
+		{"unknown flag", []string{"--no-such-flag"}, false, 2, nil},
+		{"help", []string{"--help"}, false, 0, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out, diagnostics bytes.Buffer
-			called := ""
+			var called []string
 			code := run(context.Background(), tt.args, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
-				called = target.Host
+				called = append(called, target.Host)
 				return testResult(target, tt.fail)
 			})
-			if code != tt.code || called != tt.host {
-				t.Fatalf("code=%d, host=%q; want %d, %q; diagnostics=%s", code, called, tt.code, tt.host, &diagnostics)
+			if code != tt.code || !slices.Equal(called, tt.hosts) {
+				t.Fatalf("code=%d, hosts=%q; want %d, %q; diagnostics=%s", code, called, tt.code, tt.hosts, &diagnostics)
 			}
-			if tt.host != "" {
-				for _, text := range []string{"PASS ok  WARN warning  FAIL policy failed  ERROR error or missing", tt.host, "Origin IP", "UNKNOWN", "HSTS", "Finished: 1 sites"} {
+			if len(tt.hosts) > 0 {
+				expected := append([]string{
+					"PASS ok  WARN warning  FAIL policy failed  ERROR error or missing",
+					"Origin IP",
+					"UNKNOWN",
+					"HSTS",
+					fmt.Sprintf("Finished: %d sites", len(tt.hosts)),
+				}, tt.hosts...)
+				for _, text := range expected {
 					if !strings.Contains(out.String(), text) {
 						t.Errorf("output missing %q:\n%s", text, &out)
 					}
@@ -107,6 +121,57 @@ func TestPrintResultColors(t *testing.T) {
 		if !strings.Contains(out.String(), "UNKNOWN") {
 			t.Error("unknown origin must remain visible")
 		}
+	}
+}
+
+func TestPrintResultDNSAuthority(t *testing.T) {
+	tests := []struct {
+		name string
+		auth healthcheck.DNSAuthority
+		want string
+	}{
+		{
+			name: "known provider and nameservers",
+			auth: healthcheck.DNSAuthority{
+				Zone:        "terabyte.co.nz",
+				Provider:    "Cloudflare",
+				Source:      "static",
+				Nameservers: []string{"aria.ns.cloudflare.com", "nash.ns.cloudflare.com"},
+			},
+			want: "  DNS Authority Cloudflare (aria.ns.cloudflare.com, nash.ns.cloudflare.com)\n",
+		},
+		{
+			name: "unknown provider with nameservers",
+			auth: healthcheck.DNSAuthority{
+				Zone:        "example.test",
+				Nameservers: []string{"ns1.example.test", "ns2.example.test"},
+			},
+			want: "  DNS Authority UNKNOWN (ns1.example.test, ns2.example.test)\n",
+		},
+		{
+			name: "lookup failed or empty",
+			auth: healthcheck.DNSAuthority{Err: errors.New("lookup failed")},
+			want: "  DNS Authority UNKNOWN\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			result := healthcheck.Result{
+				Target:       healthcheck.Target{Host: "example.test"},
+				DNSAuthority: tt.auth,
+				Findings:     []healthcheck.Finding{{Name: "HSTS", Status: healthcheck.Pass, Detail: "max-age=60"}},
+			}
+			if err := printResult(&out, result, false); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), tt.want) {
+				t.Errorf("output missing %q:\n%s", tt.want, out.String())
+			}
+			if !strings.Contains(out.String(), "example.test                           PASS\n") {
+				t.Errorf("informational DNSAuthority must not fail site:\n%s", out.String())
+			}
+		})
 	}
 }
 

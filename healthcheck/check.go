@@ -36,6 +36,7 @@ type Result struct {
 	Target                Target
 	StartedAt, FinishedAt time.Time
 	Addresses             []string
+	DNSAuthority          DNSAuthority
 	Findings              []Finding
 }
 
@@ -52,14 +53,26 @@ func (r Result) Passed() bool {
 }
 
 func Check(ctx context.Context, target Target) Result {
-	return check(ctx, target, net.DefaultResolver.LookupIPAddr, &http.Client{Timeout: 10 * time.Second})
+	return check(ctx, target, net.DefaultResolver.LookupIPAddr, net.DefaultResolver.LookupNS, &http.Client{Timeout: 10 * time.Second}, defaultRDAPBaseURL)
 }
 
-func check(ctx context.Context, target Target, lookup func(context.Context, string) ([]net.IPAddr, error), client *http.Client) (result Result) {
+func check(
+	ctx context.Context,
+	target Target,
+	lookup func(context.Context, string) ([]net.IPAddr, error),
+	lookupNS func(context.Context, string) ([]*net.NS, error),
+	client *http.Client,
+	rdapBaseURL string,
+) (result Result) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	result = Result{Target: target, StartedAt: time.Now()}
 	defer func() { result.FinishedAt = time.Now() }()
+
+	authorityCh := make(chan DNSAuthority, 1)
+	go func() {
+		authorityCh <- lookupDNSAuthority(ctx, target.Host, lookupNS, client, rdapBaseURL)
+	}()
 
 	addresses, err := lookup(ctx, target.Host)
 	dns := Finding{Name: "Public IPs", Status: Pass}
@@ -96,6 +109,7 @@ func check(ctx context.Context, target Target, lookup func(context.Context, stri
 	}
 
 	result.Findings = []Finding{dns, https, checkRedirect(ctx, &noRedirects, target.Host), hsts, csp}
+	result.DNSAuthority = <-authorityCh
 	return result
 }
 

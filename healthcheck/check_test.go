@@ -132,7 +132,13 @@ func TestCheck(t *testing.T) {
 				}
 				return []net.IPAddr{{IP: net.ParseIP("2001:db8::1")}, {IP: net.ParseIP("192.0.2.1")}}, nil
 			}
-			result := check(context.Background(), Target{Host: "example.test"}, lookup, client)
+			lookupNS := func(_ context.Context, host string) ([]*net.NS, error) {
+				if tt.dnsError != "" {
+					return nil, errors.New(tt.dnsError)
+				}
+				return []*net.NS{{Host: "aria.ns.cloudflare.com."}}, nil
+			}
+			result := check(context.Background(), Target{Host: "example.test"}, lookup, lookupNS, client, "")
 			if len(result.Findings) != 5 {
 				t.Fatalf("missing checks: %+v", result)
 			}
@@ -173,7 +179,9 @@ func TestCheckDeadline(t *testing.T) {
 	defer cancel()
 	result := check(ctx, Target{Host: "example.test"}, func(context.Context, string) ([]net.IPAddr, error) {
 		return []net.IPAddr{{IP: net.ParseIP("192.0.2.1")}}, nil
-	}, client)
+	}, func(context.Context, string) ([]*net.NS, error) {
+		return nil, context.DeadlineExceeded
+	}, client, "")
 	for _, finding := range result.Findings[1:] {
 		if finding.Status != Error || !errors.Is(finding.Err, context.DeadlineExceeded) {
 			t.Errorf("expected explicit deadline error: %+v", finding)
@@ -215,4 +223,145 @@ func localClient(t *testing.T, handler http.Handler, untrusted bool) *http.Clien
 		}
 		return transport.RoundTrip(request)
 	})}
+}
+
+func TestZoneCandidates(t *testing.T) {
+	tests := []struct {
+		host string
+		want []string
+	}{
+		{"www.terabyte.co.nz", []string{"www.terabyte.co.nz", "terabyte.co.nz"}},
+		{"a.b.example.com", []string{"a.b.example.com", "b.example.com", "example.com"}},
+		{"example.co.uk", []string{"example.co.uk"}},
+		{"localhost", nil},
+		{"co.nz", nil},
+	}
+	for _, tt := range tests {
+		if got := zoneCandidates(tt.host); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("zoneCandidates(%q) = %v, want %v", tt.host, got, tt.want)
+		}
+	}
+}
+
+func TestLookupDNSAuthorityStatic(t *testing.T) {
+	t.Run("walks subdomain to apex and normalises NS", func(t *testing.T) {
+		var queried []string
+		lookupNS := func(_ context.Context, name string) ([]*net.NS, error) {
+			queried = append(queried, name)
+			if name == "terabyte.co.nz" {
+				return []*net.NS{
+					{Host: "NASH.NS.CLOUDFLARE.COM."},
+					{Host: "aria.ns.cloudflare.com."},
+					{Host: "aria.ns.cloudflare.com"},
+				}, nil
+			}
+			return nil, errors.New("no NS at subdomain")
+		}
+		got := lookupDNSAuthority(context.Background(), "www.terabyte.co.nz", lookupNS, nil, "")
+		wantNS := []string{"aria.ns.cloudflare.com", "nash.ns.cloudflare.com"}
+		if got.Zone != "terabyte.co.nz" || got.Provider != "Cloudflare" || got.Source != "static" || !reflect.DeepEqual(got.Nameservers, wantNS) || got.Err != nil {
+			t.Fatalf("unexpected authority: %+v", got)
+		}
+		if !reflect.DeepEqual(queried, []string{"www.terabyte.co.nz", "terabyte.co.nz"}) {
+			t.Errorf("queried %v, want subdomain then apex", queried)
+		}
+	})
+
+	t.Run("matches AWS Route 53 and mixed providers", func(t *testing.T) {
+		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
+			return []*net.NS{
+				{Host: "ns-123.awsdns-45.co.uk."},
+				{Host: "ns1.1stdomains.net.nz."},
+			}, nil
+		}
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, nil, "")
+		if got.Provider != "1st Domains, AWS Route 53" || got.Source != "static" {
+			t.Fatalf("got provider=%q source=%q", got.Provider, got.Source)
+		}
+	})
+
+	t.Run("NS error does not fail overall site check", func(t *testing.T) {
+		client := localClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.TLS == nil {
+				http.Redirect(w, r, "https://example.test", http.StatusMovedPermanently)
+				return
+			}
+			w.Header().Set("Strict-Transport-Security", "max-age=60")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'")
+		}), false)
+		lookupIP := func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP("192.0.2.1")}}, nil
+		}
+		lookupNS := func(context.Context, string) ([]*net.NS, error) {
+			return nil, errors.New("NS lookup failed")
+		}
+		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, client, "")
+		if !result.Passed() {
+			t.Fatalf("NS lookup error must not fail site: %+v", result)
+		}
+		if result.DNSAuthority.Err == nil {
+			t.Fatalf("expected DNSAuthority.Err to be recorded")
+		}
+	})
+}
+
+func TestLookupDNSAuthorityRDAP(t *testing.T) {
+	t.Run("queries NS domain and extracts vCard fn", func(t *testing.T) {
+		var requestedPaths []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requestedPaths = append(requestedPaths, r.URL.Path)
+			if r.URL.Path == "/domain/customdns.co.nz" {
+				w.Header().Set("Content-Type", "application/rdap+json")
+				_, _ = io.WriteString(w, `{"entities":[{"roles":["registrant"],"vcardArray":["vcard",[["fn",{},"text","Custom DNS Ltd"]]]}]}`)
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer server.Close()
+
+		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
+			return []*net.NS{{Host: "ns1.customdns.co.nz."}}, nil
+		}
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, server.Client(), server.URL)
+		if got.Provider != "Custom DNS Ltd" || got.Source != "rdap" {
+			t.Fatalf("got %+v, want Custom DNS Ltd via rdap", got)
+		}
+		if !reflect.DeepEqual(requestedPaths, []string{"/domain/customdns.co.nz"}) {
+			t.Errorf("requested %v", requestedPaths)
+		}
+	})
+
+	t.Run("skips redacted registrant and falls back to registrar", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/rdap+json")
+			_, _ = io.WriteString(w, `{"entities":[
+				{"roles":["registrant"],"vcardArray":["vcard",[["fn",{},"text","REDACTED FOR PRIVACY"]]]},
+				{"roles":["registrar"],"vcardArray":["vcard",[["fn",{},"text","Example Registrar Inc."]]]}
+			]}`)
+		}))
+		defer server.Close()
+
+		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
+			return []*net.NS{{Host: "ns1.example.co.nz."}}, nil
+		}
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, server.Client(), server.URL)
+		if got.Provider != "Example Registrar Inc." || got.Source != "rdap" {
+			t.Fatalf("got %+v, want Example Registrar Inc.", got)
+		}
+	})
+
+	t.Run("RDAP failure falls back to unknown without error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer server.Close()
+
+		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
+			return []*net.NS{{Host: "ns1.unknown-provider.example."}}, nil
+		}
+		got := lookupDNSAuthority(context.Background(), "example.test", lookupNS, server.Client(), server.URL)
+		if got.Provider != "" || got.Source != "" || got.Err != nil || len(got.Nameservers) != 1 {
+			t.Fatalf("expected silent unknown fallback, got %+v", got)
+		}
+	})
 }

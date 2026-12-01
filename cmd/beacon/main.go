@@ -15,7 +15,11 @@ import (
 	"github.com/shearer3000/Beacon/healthcheck"
 )
 
-var defaultTargets = []healthcheck.Target{{Host: "www.terabyte.co.nz"}}
+var defaultTargets = []healthcheck.Target{
+	{Host: "www.terabyte.co.nz"},
+	{Host: "www.buddlefindlay.com"},
+	{Host: "www.queenstownairport.co.nz"},
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -121,11 +125,23 @@ func printResult(out io.Writer, result healthcheck.Result, color bool) error {
 		origin = result.Target.OriginIP + " (configured)"
 	}
 	fmt.Fprintf(&text, "  %-13s %s\n", "Origin IP", origin)
+	fmt.Fprintf(&text, "  %-13s %s\n", "DNS Authority", formatDNSAuthority(result.DNSAuthority))
 	for _, finding := range result.Findings {
 		fmt.Fprintf(&text, "  %-13s %s - %s\n", finding.Name, formatStatus(finding.Status, color), finding.Detail)
 	}
 	_, err := fmt.Fprintln(out, text.String())
 	return err
+}
+
+func formatDNSAuthority(auth healthcheck.DNSAuthority) string {
+	if len(auth.Nameservers) == 0 {
+		return "UNKNOWN"
+	}
+	ns := strings.Join(auth.Nameservers, ", ")
+	if auth.Provider != "" {
+		return fmt.Sprintf("%s (%s)", auth.Provider, ns)
+	}
+	return fmt.Sprintf("UNKNOWN (%s)", ns)
 }
 
 func formatStatus(status healthcheck.Status, color bool) string {

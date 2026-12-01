@@ -1,6 +1,6 @@
 # Beacon design
 
-Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md) and [ADR 0002](adr/0002-csp-check.md).
+Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md), [ADR 0002](adr/0002-csp-check.md), and [ADR 0003](adr/0003-dns-authority-lookup.md).
 
 ## Purpose
 
@@ -8,10 +8,7 @@ Beacon is an internal Go website diagnostics tool. Its initial interface is a
 command-line application used to check websites day to day. Most logic belongs
 in a reusable Go package, independent of the CLI.
 
-The first target is `www.terabyte.co.nz`. Targets will initially be hardwired.
-
-This document covers the initial scope only. Deferred ideas and follow-up work
-are recorded in [future-plans.md](future-plans.md) and are not currently in scope.
+Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans.md) and are not currently in scope.
 
 ## Initial scope
 
@@ -30,6 +27,18 @@ are recorded in [future-plans.md](future-plans.md) and are not currently in scop
 - Display `UNKNOWN` when the origin is not known. This is informational and does
   not make the site fail.
 - Do not infer the origin from public DNS or response headers alone.
+
+### DNS authority
+
+- Resolve authoritative `NS` records for the target's zone using standard-library
+  DNS lookups, walking up parent labels from subdomains to the zone apex while
+  stopping before TLDs and common multi-label public suffixes.
+- Identify a human-friendly DNS provider/owner using a built-in static NS suffix
+  table, with a bounded HTTPS RDAP JSON fallback when the provider is not in the
+  table (see [ADR 0003](adr/0003-dns-authority-lookup.md)).
+- Display the provider alongside the resolved nameserver hostnames (or `UNKNOWN`
+  when unrecognised or unavailable). This is informational and does not make the
+  site fail.
 
 ### HTTPS and HSTS
 

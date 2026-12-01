@@ -23,7 +23,7 @@ Run these commands from the repository root with Go installed.
 
 | Command | Purpose |
 | --- | --- |
-| `go run .\cmd\beacon` | Check all hardwired sites (initially `www.terabyte.co.nz`). |
+| `go run .\cmd\beacon` | Check all hardwired sites. |
 | `go run .\cmd\beacon --site example.com` | Check one hostname instead. |
 | `go run .\cmd\beacon --help` | Show available flags. |
 | `go build -o beacon.exe .\cmd\beacon` | Build a standalone CLI; run it with `.\beacon.exe`. |

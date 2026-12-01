@@ -51,7 +51,9 @@ replacement.
 
 - Direct origin connectivity and comparison with public-facing responses,
   preserving the target hostname for TLS validation.
-- Authoritative nameserver and DNS delegation checks.
+- DNS delegation, glue record, and nameserver consistency checks (beyond the
+  informational authoritative NS identification in
+  [ADR 0003](adr/0003-dns-authority-lookup.md)).
 - CSP directive validation and other HTTP security headers.
 - Certificate-expiry warnings.
 
