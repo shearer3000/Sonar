@@ -15,6 +15,7 @@ type Status string
 
 const (
 	Pass  Status = "PASS"
+	Warn  Status = "WARN"
 	Fail  Status = "FAIL"
 	Error Status = "ERROR"
 )
@@ -78,10 +79,11 @@ func check(ctx context.Context, target Target, lookup func(context.Context, stri
 	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	response, err := getHeaders(ctx, &noRedirects, "https://"+target.Host)
 	https := Finding{Name: "HTTPS", Status: Pass}
-	var hsts Finding
+	var hsts, csp Finding
 	if err != nil {
 		https = checkError("HTTPS", err)
 		hsts = checkError("HSTS", fmt.Errorf("HTTPS unavailable: %w", err))
+		csp = checkError("CSP", fmt.Errorf("HTTPS unavailable: %w", err))
 	} else {
 		https.Detail = "certificate valid; " + response.Status
 		if response.TLS != nil && len(response.TLS.PeerCertificates) > 0 {
@@ -90,9 +92,10 @@ func check(ctx context.Context, target Target, lookup func(context.Context, stri
 			https.Detail = fmt.Sprintf("certificate valid; expires %s (%dd); %s", exp.Format(time.RFC3339), days, response.Status)
 		}
 		hsts = checkHSTS(response.Header.Values("Strict-Transport-Security"))
+		csp = checkCSP(response.Header.Values("Content-Security-Policy"), response.Header.Values("Content-Security-Policy-Report-Only"))
 	}
 
-	result.Findings = []Finding{dns, https, checkRedirect(ctx, &noRedirects, target.Host), hsts}
+	result.Findings = []Finding{dns, https, checkRedirect(ctx, &noRedirects, target.Host), hsts, csp}
 	return result
 }
 
@@ -217,6 +220,20 @@ func checkHSTS(values []string) Finding {
 		finding.Status = Pass
 	}
 	return finding
+}
+
+func checkCSP(enforced, reportOnly []string) Finding {
+	for _, value := range enforced {
+		if strings.TrimSpace(value) != "" {
+			return Finding{Name: "CSP", Status: Pass, Detail: "header present"}
+		}
+	}
+	for _, value := range reportOnly {
+		if strings.TrimSpace(value) != "" {
+			return Finding{Name: "CSP", Status: Warn, Detail: "report-only header present"}
+		}
+	}
+	return Finding{Name: "CSP", Status: Error, Detail: "header missing"}
 }
 
 func splitDirectives(value string) []string {

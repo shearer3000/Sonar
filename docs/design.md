@@ -1,6 +1,6 @@
 # Beacon design
 
-Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md).
+Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md) and [ADR 0002](adr/0002-csp-check.md).
 
 ## Purpose
 
@@ -50,6 +50,19 @@ HTTPS after it has learned the policy over a valid HTTPS connection. It does not
 guarantee protection on a first visit unless the hostname is covered by browser
 preloading. The presence of the `preload` directive alone does not establish
 membership in a browser preload list.
+
+### Content-Security-Policy (CSP)
+
+- Inspect the same non-redirected HTTPS response used for HTTPS and HSTS.
+- Return `PASS` when at least one non-empty `Content-Security-Policy` header is
+  present.
+- Return `WARN` when no enforced `Content-Security-Policy` header is present,
+  but at least one non-empty `Content-Security-Policy-Report-Only` header is
+  present.
+- Return `ERROR` when neither header is present with content, or if the HTTPS
+  request itself fails.
+- Do not parse or validate CSP directives, inspect HTML `<meta>` tags, or follow
+  redirects for CSP (see [ADR 0002](adr/0002-csp-check.md)).
 
 ### HTTP-to-HTTPS redirects
 

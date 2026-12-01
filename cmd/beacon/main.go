@@ -122,7 +122,7 @@ func formatStatus(status healthcheck.Status, color bool) string {
 	switch status {
 	case healthcheck.Pass:
 		code = "32"
-	case healthcheck.Fail:
+	case healthcheck.Warn, healthcheck.Fail:
 		code = "38;5;208"
 	case healthcheck.Error:
 		code = "31"

@@ -14,7 +14,7 @@
        ████████
 ```
 
-Internal Go website diagnostics: public IPs, verified HTTPS, HSTS, and
+Internal Go website diagnostics: public IPs, verified HTTPS, HSTS, CSP, and
 HTTP-to-HTTPS redirects. No third-party dependencies.
 
 ## CLI user guide
@@ -34,12 +34,13 @@ addresses may belong to a CDN or proxy. HSTS and HTTP redirects are checked
 separately. HTTP requests time out after 10 seconds, sites after 30 seconds, and
 the whole run after five minutes. Press Ctrl+C to cancel.
 
-Terminal statuses are green for `PASS`, orange for `FAIL`, and red for `ERROR`.
-Redirected output stays plain; set `NO_COLOR=1` to disable colour in the terminal.
+Terminal statuses are green for `PASS`, orange for `WARN`/`FAIL`, and red for
+`ERROR`. Redirected output stays plain; set `NO_COLOR=1` to disable colour in
+the terminal.
 
 The CLI exits with `0` when required checks pass, `1` for failed/errored site
 checks, or `2` for invalid invocation or an incomplete/failed run. `go run` may
 wrap nonzero exit codes; use the built executable when scripting.
 
-See the [design](docs/design.md), [accepted ADR](docs/adr/0001-initial-cli.md), and
+See the [design](docs/design.md), accepted ADRs ([0001](docs/adr/0001-initial-cli.md), [0002](docs/adr/0002-csp-check.md)), and
 [out-of-scope future plans](docs/future-plans.md).

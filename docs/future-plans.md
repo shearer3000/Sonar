@@ -52,7 +52,7 @@ replacement.
 - Direct origin connectivity and comparison with public-facing responses,
   preserving the target hostname for TLS validation.
 - Authoritative nameserver and DNS delegation checks.
-- CSP and other HTTP security headers.
+- CSP directive validation and other HTTP security headers.
 - Certificate-expiry warnings.
 
 ## Configuration

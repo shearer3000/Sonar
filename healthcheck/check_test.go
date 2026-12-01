@@ -44,6 +44,31 @@ func TestHSTS(t *testing.T) {
 	}
 }
 
+func TestCSP(t *testing.T) {
+	tests := []struct {
+		name       string
+		enforced   []string
+		reportOnly []string
+		want       Status
+	}{
+		{"missing", nil, nil, Error},
+		{"empty", []string{""}, nil, Error},
+		{"whitespace", []string{" \t "}, nil, Error},
+		{"report-only present", nil, []string{"default-src 'self'"}, Warn},
+		{"report-only empty", nil, []string{"  "}, Error},
+		{"enforced present", []string{"default-src 'self'"}, nil, Pass},
+		{"enforced takes precedence over report-only", []string{"default-src 'self'"}, []string{"default-src 'none'"}, Pass},
+		{"multiple headers", []string{"", "default-src 'self'"}, nil, Pass},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := checkCSP(tt.enforced, tt.reportOnly); got.Status != tt.want {
+				t.Fatalf("got %+v, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCheck(t *testing.T) {
 	tests := []struct {
 		name, mode, dnsError string
@@ -56,10 +81,12 @@ func TestCheck(t *testing.T) {
 		{"redirect limit", "limit", "", false, map[string]Status{"HTTP redirect": Fail}},
 		{"missing Location", "no-location", "", false, map[string]Status{"HTTP redirect": Fail}},
 		{"downgrade", "downgrade", "", false, map[string]Status{"HTTP redirect": Fail}},
-		{"other host cannot supply HSTS", "cross-host", "", false, map[string]Status{"HSTS": Fail}},
+		{"missing CSP", "no-csp", "", false, map[string]Status{"CSP": Error}},
+		{"report-only CSP warns", "report-only-csp", "", false, map[string]Status{"CSP": Warn}},
+		{"other host cannot supply HSTS or CSP", "cross-host", "", false, map[string]Status{"HSTS": Fail, "CSP": Error}},
 		{"DNS failure", "", "lookup failed", false, map[string]Status{"Public IPs": Error}},
 		{"no addresses", "", "empty", false, map[string]Status{"Public IPs": Error}},
-		{"untrusted certificate", "", "", true, map[string]Status{"HTTPS": Error, "HTTP redirect": Error, "HSTS": Error}},
+		{"untrusted certificate", "", "", true, map[string]Status{"HTTPS": Error, "HTTP redirect": Error, "HSTS": Error, "CSP": Error}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,6 +108,11 @@ func TestCheck(t *testing.T) {
 				}
 				if tt.mode != "cross-host" || r.Host != "example.test" {
 					w.Header().Set("Strict-Transport-Security", "max-age=60")
+					if tt.mode == "report-only-csp" {
+						w.Header().Set("Content-Security-Policy-Report-Only", "default-src 'self'")
+					} else if tt.mode != "no-csp" {
+						w.Header().Set("Content-Security-Policy", "default-src 'self'")
+					}
 				}
 				if tt.mode == "downgrade" {
 					http.Redirect(w, r, "http://example.test/insecure", http.StatusFound)
@@ -101,7 +133,7 @@ func TestCheck(t *testing.T) {
 				return []net.IPAddr{{IP: net.ParseIP("2001:db8::1")}, {IP: net.ParseIP("192.0.2.1")}}, nil
 			}
 			result := check(context.Background(), Target{Host: "example.test"}, lookup, client)
-			if len(result.Findings) != 4 {
+			if len(result.Findings) != 5 {
 				t.Fatalf("missing checks: %+v", result)
 			}
 			for _, finding := range result.Findings {
@@ -109,7 +141,8 @@ func TestCheck(t *testing.T) {
 				if status, ok := tt.want[finding.Name]; ok {
 					want = status
 				}
-				if finding.Status != want || (want == Error && finding.Err == nil) {
+				expectErr := want == Error && (tt.dnsError != "" || tt.untrusted)
+				if finding.Status != want || (expectErr && finding.Err == nil) {
 					t.Errorf("%s: got %+v, want %s", finding.Name, finding, want)
 				}
 				if finding.Name == "HTTPS" && want == Pass && !strings.Contains(finding.Detail, "expires ") {
