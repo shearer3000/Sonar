@@ -3,7 +3,6 @@ package healthcheck
 import (
 	"context"
 	"fmt"
-	"mime"
 	"net"
 	"net/http"
 	"sort"
@@ -92,11 +91,10 @@ func check(
 	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	response, err := getHeaders(ctx, &noRedirects, "https://"+target.Host)
 	https := Finding{Name: "HTTPS", Status: Pass}
-	var hsts, csp Finding
+	var securityHeaders []Finding
 	if err != nil {
 		https = checkError("HTTPS", err)
-		hsts = checkError("HSTS", fmt.Errorf("HTTPS unavailable: %w", err))
-		csp = checkError("CSP", fmt.Errorf("HTTPS unavailable: %w", err))
+		securityHeaders = securityHeaderErrors(err)
 	} else {
 		https.Detail = "certificate valid; " + response.Status
 		if response.TLS != nil && len(response.TLS.PeerCertificates) > 0 {
@@ -104,11 +102,10 @@ func check(
 			days := int(time.Until(exp).Hours() / 24)
 			https.Detail = fmt.Sprintf("certificate valid; expires %s (%dd); %s", exp.Format(time.RFC3339), days, response.Status)
 		}
-		hsts = checkHSTS(response.Header.Values("Strict-Transport-Security"))
-		csp = checkCSP(response.Header.Values("Content-Security-Policy"), response.Header.Values("Content-Security-Policy-Report-Only"))
+		securityHeaders = checkSecurityHeaders(response.Header)
 	}
 
-	result.Findings = []Finding{dns, https, checkRedirect(ctx, &noRedirects, target.Host), hsts, csp}
+	result.Findings = append([]Finding{dns, https, checkRedirect(ctx, &noRedirects, target.Host)}, securityHeaders...)
 	result.DNSAuthority = <-authorityCh
 	return result
 }
@@ -180,91 +177,4 @@ func checkRedirect(ctx context.Context, client *http.Client, host string) Findin
 			return finding
 		}
 	}
-}
-
-func checkHSTS(values []string) Finding {
-	finding := Finding{Name: "HSTS", Status: Fail}
-	if len(values) == 0 {
-		finding.Detail = "header missing"
-		return finding
-	}
-	if len(values) != 1 {
-		finding.Detail = "multiple HSTS headers"
-		return finding
-	}
-	finding.Detail = values[0]
-	seen := make(map[string]bool)
-	maxAge := ""
-	for _, directive := range splitDirectives(values[0]) {
-		directive = strings.TrimSpace(directive)
-		if directive == "" {
-			continue
-		}
-		name, _, hasValue := strings.Cut(directive, "=")
-		name = strings.ToLower(strings.TrimSpace(name))
-		parameter := directive
-		if !hasValue {
-			parameter += "=true"
-		}
-		_, parameters, err := mime.ParseMediaType("hsts; " + parameter)
-		if err != nil || len(parameters) != 1 || seen[name] {
-			finding.Detail += " (malformed or duplicate directive)"
-			return finding
-		}
-		seen[name] = true
-		switch name {
-		case "max-age":
-			maxAge = parameters[name]
-			if !hasValue || maxAge == "" || strings.IndexFunc(maxAge, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-				finding.Detail += " (invalid max-age)"
-				return finding
-			}
-		case "includesubdomains", "preload":
-			if hasValue {
-				finding.Detail += " (unexpected value for " + name + ")"
-				return finding
-			}
-		}
-	}
-	if maxAge == "" {
-		finding.Detail += " (max-age missing)"
-	} else if strings.Trim(maxAge, "0") == "" {
-		finding.Detail += " (HSTS disabled)"
-	} else {
-		finding.Status = Pass
-	}
-	return finding
-}
-
-func checkCSP(enforced, reportOnly []string) Finding {
-	for _, value := range enforced {
-		if strings.TrimSpace(value) != "" {
-			return Finding{Name: "CSP", Status: Pass, Detail: "header present"}
-		}
-	}
-	for _, value := range reportOnly {
-		if strings.TrimSpace(value) != "" {
-			return Finding{Name: "CSP", Status: Warn, Detail: "report-only header present"}
-		}
-	}
-	return Finding{Name: "CSP", Status: Error, Detail: "header missing"}
-}
-
-func splitDirectives(value string) []string {
-	var parts []string
-	start := 0
-	quoted, escaped := false, false
-	for i, r := range value {
-		if escaped {
-			escaped = false
-		} else if quoted && r == '\\' {
-			escaped = true
-		} else if r == '"' {
-			quoted = !quoted
-		} else if r == ';' && !quoted {
-			parts = append(parts, value[start:i])
-			start = i + 1
-		}
-	}
-	return append(parts, value[start:])
 }

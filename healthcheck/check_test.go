@@ -15,58 +15,14 @@ import (
 	"time"
 )
 
-func TestHSTS(t *testing.T) {
-	tests := []struct {
-		name   string
-		values []string
-		want   Status
-	}{
-		{"missing", nil, Fail},
-		{"valid", []string{"max-age=31536000; includeSubDomains; preload"}, Pass},
-		{"quoted and mixed case", []string{`MAX-AGE="60"; IncludeSubDomains`}, Pass},
-		{"quoted extension", []string{`max-age=60; report="a;b"`}, Pass},
-		{"large duration", []string{"max-age=999999999999999999999999"}, Pass},
-		{"disabled", []string{"max-age=000"}, Fail},
-		{"negative", []string{"max-age=-1"}, Fail},
-		{"non-numeric", []string{"max-age=1day"}, Fail},
-		{"missing duration", []string{"includeSubDomains"}, Fail},
-		{"duplicate", []string{"max-age=1; MAX-AGE=2"}, Fail},
-		{"multiple headers", []string{"max-age=1", "max-age=2"}, Fail},
-		{"valued flag", []string{"max-age=1; includeSubDomains=true"}, Fail},
-		{"broken quote", []string{`max-age="60`}, Fail},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := checkHSTS(tt.values); got.Status != tt.want {
-				t.Fatalf("got %+v, want %s", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestCSP(t *testing.T) {
-	tests := []struct {
-		name       string
-		enforced   []string
-		reportOnly []string
-		want       Status
-	}{
-		{"missing", nil, nil, Error},
-		{"empty", []string{""}, nil, Error},
-		{"whitespace", []string{" \t "}, nil, Error},
-		{"report-only present", nil, []string{"default-src 'self'"}, Warn},
-		{"report-only empty", nil, []string{"  "}, Error},
-		{"enforced present", []string{"default-src 'self'"}, nil, Pass},
-		{"enforced takes precedence over report-only", []string{"default-src 'self'"}, []string{"default-src 'none'"}, Pass},
-		{"multiple headers", []string{"", "default-src 'self'"}, nil, Pass},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := checkCSP(tt.enforced, tt.reportOnly); got.Status != tt.want {
-				t.Fatalf("got %+v, want %s", got, tt.want)
-			}
-		})
-	}
+func setBaselineSecurityHeaders(h http.Header) {
+	h.Set("Strict-Transport-Security", "max-age=31536000")
+	h.Set("Content-Security-Policy", "default-src 'self'")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
+	h.Set("X-XSS-Protection", "1; mode=block")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "strict-origin")
+	h.Set("Permissions-Policy", "sync-xhr=(self)")
 }
 
 func TestCheck(t *testing.T) {
@@ -83,10 +39,30 @@ func TestCheck(t *testing.T) {
 		{"downgrade", "downgrade", "", false, map[string]Status{"HTTP redirect": Fail}},
 		{"missing CSP", "no-csp", "", false, map[string]Status{"CSP": Error}},
 		{"report-only CSP warns", "report-only-csp", "", false, map[string]Status{"CSP": Warn}},
-		{"other host cannot supply HSTS or CSP", "cross-host", "", false, map[string]Status{"HSTS": Fail, "CSP": Error}},
+		{"exposed X-Powered-By warns", "powered-by", "", false, map[string]Status{"X-Powered-By": Warn}},
+		{"other host cannot supply security headers", "cross-host", "", false, map[string]Status{
+			"HSTS":                   Error,
+			"CSP":                    Error,
+			"X-Frame-Options":        Error,
+			"X-XSS-Protection":       Error,
+			"X-Content-Type-Options": Error,
+			"Referrer-Policy":        Error,
+			"Permissions-Policy":     Error,
+		}},
 		{"DNS failure", "", "lookup failed", false, map[string]Status{"Public IPs": Error}},
 		{"no addresses", "", "empty", false, map[string]Status{"Public IPs": Error}},
-		{"untrusted certificate", "", "", true, map[string]Status{"HTTPS": Error, "HTTP redirect": Error, "HSTS": Error, "CSP": Error}},
+		{"untrusted certificate", "", "", true, map[string]Status{
+			"HTTPS":                  Error,
+			"HTTP redirect":          Error,
+			"HSTS":                   Error,
+			"CSP":                    Error,
+			"X-Frame-Options":        Error,
+			"X-XSS-Protection":       Error,
+			"X-Content-Type-Options": Error,
+			"Referrer-Policy":        Error,
+			"Permissions-Policy":     Error,
+			"X-Powered-By":           Error,
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,11 +83,15 @@ func TestCheck(t *testing.T) {
 					return
 				}
 				if tt.mode != "cross-host" || r.Host != "example.test" {
-					w.Header().Set("Strict-Transport-Security", "max-age=60")
-					if tt.mode == "report-only-csp" {
+					setBaselineSecurityHeaders(w.Header())
+					switch tt.mode {
+					case "report-only-csp":
+						w.Header().Del("Content-Security-Policy")
 						w.Header().Set("Content-Security-Policy-Report-Only", "default-src 'self'")
-					} else if tt.mode != "no-csp" {
-						w.Header().Set("Content-Security-Policy", "default-src 'self'")
+					case "no-csp":
+						w.Header().Del("Content-Security-Policy")
+					case "powered-by":
+						w.Header().Set("X-Powered-By", "ASP.NET")
 					}
 				}
 				if tt.mode == "downgrade" {
@@ -139,7 +119,7 @@ func TestCheck(t *testing.T) {
 				return []*net.NS{{Host: "aria.ns.cloudflare.com."}}, nil
 			}
 			result := check(context.Background(), Target{Host: "example.test"}, lookup, lookupNS, client, "")
-			if len(result.Findings) != 5 {
+			if len(result.Findings) != 3+len(securityHeaderNames) {
 				t.Fatalf("missing checks: %+v", result)
 			}
 			for _, finding := range result.Findings {
@@ -286,8 +266,7 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 				http.Redirect(w, r, "https://example.test", http.StatusMovedPermanently)
 				return
 			}
-			w.Header().Set("Strict-Transport-Security", "max-age=60")
-			w.Header().Set("Content-Security-Policy", "default-src 'self'")
+			setBaselineSecurityHeaders(w.Header())
 		}), false)
 		lookupIP := func(context.Context, string) ([]net.IPAddr, error) {
 			return []net.IPAddr{{IP: net.ParseIP("192.0.2.1")}}, nil

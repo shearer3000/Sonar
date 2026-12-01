@@ -124,6 +124,29 @@ func TestPrintResultColors(t *testing.T) {
 	}
 }
 
+func TestPrintResultAlignsLongLabels(t *testing.T) {
+		result := healthcheck.Result{
+			Target: healthcheck.Target{Host: "example.com"},
+			Findings: []healthcheck.Finding{
+				{Name: "HSTS", Status: healthcheck.Pass, Detail: "max-age=31536000"},
+				{Name: "X-Content-Type-Options", Status: healthcheck.Pass, Detail: "nosniff"},
+			},
+		}
+		var out bytes.Buffer
+		if err := printResult(&out, result, false); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"  Origin IP              UNKNOWN\n",
+			"  HSTS                   PASS - max-age=31536000\n",
+			"  X-Content-Type-Options PASS - nosniff\n",
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("output missing aligned line %q:\n%s", want, out.String())
+			}
+		}
+}
+
 func TestPrintResultDNSAuthority(t *testing.T) {
 	tests := []struct {
 		name string

@@ -120,14 +120,20 @@ func printResult(out io.Writer, result healthcheck.Result, color bool) error {
 		status = healthcheck.Fail
 	}
 	fmt.Fprintf(&text, "%-38s %s\n", result.Target.Host, formatStatus(status, color))
+	labelWidth := 13
+	for _, finding := range result.Findings {
+		if len(finding.Name) > labelWidth {
+			labelWidth = len(finding.Name)
+		}
+	}
 	origin := "UNKNOWN"
 	if result.Target.OriginIP != "" {
 		origin = result.Target.OriginIP + " (configured)"
 	}
-	fmt.Fprintf(&text, "  %-13s %s\n", "Origin IP", origin)
-	fmt.Fprintf(&text, "  %-13s %s\n", "DNS Authority", formatDNSAuthority(result.DNSAuthority))
+	fmt.Fprintf(&text, "  %-*s %s\n", labelWidth, "Origin IP", origin)
+	fmt.Fprintf(&text, "  %-*s %s\n", labelWidth, "DNS Authority", formatDNSAuthority(result.DNSAuthority))
 	for _, finding := range result.Findings {
-		fmt.Fprintf(&text, "  %-13s %s - %s\n", finding.Name, formatStatus(finding.Status, color), finding.Detail)
+		fmt.Fprintf(&text, "  %-*s %s - %s\n", labelWidth, finding.Name, formatStatus(finding.Status, color), finding.Detail)
 	}
 	_, err := fmt.Fprintln(out, text.String())
 	return err

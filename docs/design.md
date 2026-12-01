@@ -1,6 +1,6 @@
 # Sonar design
 
-Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md), [ADR 0002](adr/0002-csp-check.md), and [ADR 0003](adr/0003-dns-authority-lookup.md).
+Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md), [ADR 0002](adr/0002-csp-check.md), [ADR 0003](adr/0003-dns-authority-lookup.md), and [ADR 0004](adr/0004-security-headers.md).
 
 ## Purpose
 
@@ -60,18 +60,27 @@ guarantee protection on a first visit unless the hostname is covered by browser
 preloading. The presence of the `preload` directive alone does not establish
 membership in a browser preload list.
 
-### Content-Security-Policy (CSP)
+### Security headers
 
-- Inspect the same non-redirected HTTPS response used for HTTPS and HSTS.
-- Return `PASS` when at least one non-empty `Content-Security-Policy` header is
-  present.
-- Return `WARN` when no enforced `Content-Security-Policy` header is present,
-  but at least one non-empty `Content-Security-Policy-Report-Only` header is
-  present.
-- Return `ERROR` when neither header is present with content, or if the HTTPS
-  request itself fails.
+Evaluated in `healthcheck/securityheaders.go` on the same non-redirected HTTPS
+response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md) and
+[ADR 0004](adr/0004-security-headers.md)):
+
+- `PASS` (green): header meets the security baseline (present with a suitable
+  value, or absent for `X-Powered-By`).
+- `WARN` (orange): header is present with an insufficient, weak, or deprecated
+  value (or `X-Powered-By` is present).
+- `ERROR` (red): required security header is missing, empty, disabled,
+  malformed, or HTTPS is unavailable.
+- Covered headers: `Strict-Transport-Security` (`max-age >= 31536000`),
+  `Content-Security-Policy` (with `Content-Security-Policy-Report-Only`
+  warning), `X-Frame-Options` (`DENY` / `SAMEORIGIN`), `X-XSS-Protection`
+  (`1; mode=block`), `X-Content-Type-Options` (`nosniff`), `Referrer-Policy`
+  (`no-referrer`, `same-origin`, `strict-origin`,
+  `strict-origin-when-cross-origin`), `Permissions-Policy` (non-empty
+  restrictive directives without wildcard `*`), and `X-Powered-By` (absent).
 - Do not parse or validate CSP directives, inspect HTML `<meta>` tags, or follow
-  redirects for CSP (see [ADR 0002](adr/0002-csp-check.md)).
+  redirects for security headers.
 
 ### HTTP-to-HTTPS redirects
 
