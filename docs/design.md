@@ -137,6 +137,10 @@ list grows to approximately 30 sites.
 Print a complete site report as that site's checks finish. Checks may use bounded
 concurrency, but output from different sites must not interleave.
 
+On a supported terminal, show a temporary single-cell spinner during slow site
+checks. Clear it before printing the next report; never animate piped or
+redirected output (see [ADR 0009](adr/0009-terminal-progress-spinner.md)).
+
 Illustrative output only; these are not live results:
 
 ```text

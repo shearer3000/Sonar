@@ -24,12 +24,12 @@ var defaultTargets = []healthcheck.Target{
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, healthcheck.Check)
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, healthcheck.Check, terminalSpinnerFrames(os.Stdout))
 	stop()
 	os.Exit(code)
 }
 
-func run(ctx context.Context, args []string, out, errOut io.Writer, check func(context.Context, healthcheck.Target) healthcheck.Result) int {
+func run(ctx context.Context, args []string, out, errOut io.Writer, check func(context.Context, healthcheck.Target) healthcheck.Result, frames string) int {
 	flags := flag.NewFlagSet("sonar", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	site := flags.String("site", "", "Check only this hostname")
@@ -79,7 +79,12 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		if ctx.Err() != nil {
 			break
 		}
+		stopSpinner := startSpinner(ctx, out, frames)
 		result := check(ctx, target)
+		if err := stopSpinner(); err != nil {
+			fmt.Fprintln(errOut, "Cannot write progress indicator:", err)
+			return 2
+		}
 		results = append(results, result)
 		if !result.Passed() {
 			failed++

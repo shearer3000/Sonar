@@ -2,7 +2,7 @@
 
 Date: 2026-12-02
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -33,6 +33,10 @@ visible at a time. The animation signals activity, not percentage complete.
 - Keep the spinner in the CLI renderer. Serialize frame writes, cleanup,
   and report writes so a frame cannot overwrite or split a report. Keep
   checks, site ordering, diagnostics, summaries, and exit codes unchanged.
+- Use `golang.org/x/term` to distinguish a terminal from other character
+  devices, pipes, and files. Use carriage returns to redraw and clear the
+  cell without ANSI escape sequences. Wait for the first tick before
+  drawing so quick checks do not flash a spinner.
 
 New progress flags, per-check progress, parallel execution, and a full-screen
 terminal UI are out of scope.

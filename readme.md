@@ -10,7 +10,7 @@
 ```
 
 Internal Go website diagnostics: public IPs, verified HTTPS, TLS details, HSTS,
-CSP, and HTTP-to-HTTPS redirects. No third-party dependencies.
+CSP, and HTTP-to-HTTPS redirects.
 
 ## CLI user guide
 
@@ -28,6 +28,10 @@ Results stream site by site. Unknown origin addresses are informational; public
 addresses may belong to a CDN or proxy. HSTS and HTTP redirects are checked
 separately. HTTP requests time out after 10 seconds, sites after 30 seconds, and
 the whole run after five minutes. Press Ctrl+C to cancel.
+
+While a site is being checked, supported terminals show a single-cell spinner
+that clears before the report. Piped or redirected output never shows it.
+`NO_COLOR` does not disable the uncoloured spinner.
 
 Status legend (printed at the top of terminal output; redirected output stays
 plain, or set `NO_COLOR=1` to disable colour):

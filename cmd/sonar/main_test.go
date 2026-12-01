@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/shearer3000/Sonar/healthcheck"
 )
@@ -42,7 +45,7 @@ func TestRun(t *testing.T) {
 			code := run(context.Background(), tt.args, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
 				called = append(called, target.Host)
 				return testResult(target, tt.fail)
-			})
+			}, "")
 			if code != tt.code || !slices.Equal(called, tt.hosts) {
 				t.Fatalf("code=%d, hosts=%q; want %d, %q; diagnostics=%s", code, called, tt.code, tt.hosts, &diagnostics)
 			}
@@ -125,26 +128,26 @@ func TestPrintResultColors(t *testing.T) {
 }
 
 func TestPrintResultAlignsLongLabels(t *testing.T) {
-		result := healthcheck.Result{
-			Target: healthcheck.Target{Host: "example.com"},
-			Findings: []healthcheck.Finding{
-				{Name: "HSTS", Status: healthcheck.Pass, Detail: "max-age=31536000"},
-				{Name: "X-Content-Type-Options", Status: healthcheck.Pass, Detail: "nosniff"},
-			},
+	result := healthcheck.Result{
+		Target: healthcheck.Target{Host: "example.com"},
+		Findings: []healthcheck.Finding{
+			{Name: "HSTS", Status: healthcheck.Pass, Detail: "max-age=31536000"},
+			{Name: "X-Content-Type-Options", Status: healthcheck.Pass, Detail: "nosniff"},
+		},
+	}
+	var out bytes.Buffer
+	if err := printResult(&out, result, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"  Origin IP              UNKNOWN\n",
+		"  HSTS                   PASS - max-age=31536000\n",
+		"  X-Content-Type-Options PASS - nosniff\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing aligned line %q:\n%s", want, out.String())
 		}
-		var out bytes.Buffer
-		if err := printResult(&out, result, false); err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range []string{
-			"  Origin IP              UNKNOWN\n",
-			"  HSTS                   PASS - max-age=31536000\n",
-			"  X-Content-Type-Options PASS - nosniff\n",
-		} {
-			if !strings.Contains(out.String(), want) {
-				t.Errorf("output missing aligned line %q:\n%s", want, out.String())
-			}
-		}
+	}
 }
 
 func TestPrintResultDNSAuthority(t *testing.T) {
@@ -205,7 +208,7 @@ func TestRunContinuesAfterFailure(t *testing.T) {
 	var out, diagnostics bytes.Buffer
 	code := run(context.Background(), nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
 		return testResult(target, target.Host == "bad.test")
-	})
+	}, "")
 	if code != 1 || !strings.Contains(out.String(), "2 sites - 1 passed - 1 failed") ||
 		!strings.Contains(out.String(), "192.0.2.2 (configured)") ||
 		strings.Index(out.String(), "bad.test") >= strings.Index(out.String(), "good.test") {
@@ -219,7 +222,7 @@ func TestRunCancellation(t *testing.T) {
 	code := run(ctx, nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
 		cancel()
 		return testResult(target, true)
-	})
+	}, "")
 	if code != 2 || !strings.Contains(diagnostics.String(), "Run incomplete") || strings.Contains(out.String(), "Finished:") {
 		t.Fatalf("code=%d, output=%s, diagnostics=%s", code, &out, &diagnostics)
 	}
@@ -229,7 +232,7 @@ func TestRunOutputFailure(t *testing.T) {
 	var diagnostics bytes.Buffer
 	code := run(context.Background(), nil, brokenWriter{}, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
 		return testResult(target, false)
-	})
+	}, "")
 	if code != 2 || !strings.Contains(diagnostics.String(), "Cannot write report") {
 		t.Fatalf("code=%d, diagnostics=%s", code, &diagnostics)
 	}
@@ -238,6 +241,101 @@ func TestRunOutputFailure(t *testing.T) {
 type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("output closed") }
+
+func TestRunSpinner(t *testing.T) {
+	tests := []struct {
+		name        string
+		frames      string
+		wantFrames  string
+		cancel      bool
+		timeout     bool
+		failReport  bool
+		code        int
+		diagnostics string
+	}{
+		{name: "plain output"},
+		{name: "Braille", frames: "⠋⠙⠹", wantFrames: "\r⠋\r⠙\r \r"},
+		{name: "ASCII", frames: `|/-\`, wantFrames: "\r|\r/\r \r"},
+		{name: "cancelled", frames: `|/-\`, wantFrames: "\r|\r/\r \r", cancel: true, code: 2, diagnostics: "Run incomplete"},
+		{name: "timed out", frames: `|/-\`, wantFrames: "\r|\r/\r \r", timeout: true, code: 2, diagnostics: "context deadline exceeded"},
+		{name: "report write failed", frames: `|/-\`, wantFrames: "\r|\r/\r \r", failReport: true, code: 2, diagnostics: "Cannot write report"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if tt.timeout {
+					var stop context.CancelFunc
+					ctx, stop = context.WithTimeout(ctx, 250*time.Millisecond)
+					defer stop()
+				}
+				target := healthcheck.Target{Host: "example.com"}
+				result := testResult(target, false)
+				out := progressTestWriter{failReport: tt.failReport}
+				var diagnostics bytes.Buffer
+				code := run(ctx, []string{"--site", target.Host}, &out, &diagnostics, func(ctx context.Context, _ healthcheck.Target) healthcheck.Result {
+					if tt.timeout {
+						<-ctx.Done()
+					} else {
+						time.Sleep(250 * time.Millisecond)
+					}
+					if tt.cancel {
+						cancel()
+					}
+					return result
+				}, tt.frames)
+
+				var want bytes.Buffer
+				if err := printLegend(&want, false); err != nil {
+					t.Fatal(err)
+				}
+				want.WriteString(tt.wantFrames)
+				if !tt.failReport {
+					if err := printResult(&want, result, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tt.code == 0 {
+					want.WriteString("Finished: 1 sites - 1 passed - 0 failed (250ms)\n")
+				}
+				if code != tt.code || out.buffer.String() != want.String() {
+					t.Errorf("code=%d, stdout=%q; want %d, %q", code, &out.buffer, tt.code, &want)
+				}
+				if tt.diagnostics == "" && diagnostics.Len() != 0 ||
+					tt.diagnostics != "" && !strings.Contains(diagnostics.String(), tt.diagnostics) {
+					t.Errorf("stderr=%q; want %q", &diagnostics, tt.diagnostics)
+				}
+			})
+		})
+	}
+}
+
+func TestTerminalSpinnerFramesOnPipe(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("WT_SESSION", "test")
+	if frames := terminalSpinnerFrames(writer); frames != "" {
+		t.Errorf("spinner frames on pipe: %q", frames)
+	}
+}
+
+type progressTestWriter struct {
+	buffer     bytes.Buffer
+	failReport bool
+}
+
+func (w *progressTestWriter) Write(p []byte) (int, error) {
+	if w.failReport && bytes.HasPrefix(p, []byte("example.com")) {
+		return brokenWriter{}.Write(p)
+	}
+	return w.buffer.Write(p)
+}
 
 func testResult(target healthcheck.Target, fail bool) healthcheck.Result {
 	status := healthcheck.Pass
