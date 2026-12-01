@@ -10,3 +10,4 @@
 | 0006 | [Certificate expiry warnings](0006-certificate-expiry-warning.md) | 🟢 accepted |
 | 0007 | [TLS connection diagnostics from the existing HTTPS response](0007-tls-connection-diagnostics.md) | 🟢 accepted |
 | 0008 | [Additional low-cost diagnostics (domain expiry, legacy TLS, email authentication, apex/www consistency)](0008-additional-low-cost-diagnostics.md) | 🟢 accepted |
+| 0009 | [Single-cell terminal progress spinner](0009-terminal-progress-spinner.md) | 🟡 proposed |
