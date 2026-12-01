@@ -1,6 +1,5 @@
 # Sonar design
 
-Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md), [ADR 0002](adr/0002-csp-check.md), [ADR 0003](adr/0003-dns-authority-lookup.md), [ADR 0004](adr/0004-security-headers.md), and [ADR 0006](adr/0006-certificate-expiry-warning.md).
 
 ## Purpose
 
