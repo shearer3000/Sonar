@@ -1,6 +1,7 @@
 package healthcheck
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/rsa"
@@ -13,6 +14,47 @@ import (
 	"strings"
 	"time"
 )
+
+func checkLegacyTLS(ctx context.Context, host string) Finding {
+	return probeLegacyTLS(ctx, net.JoinHostPort(host, "443"), strings.TrimSuffix(host, "."), nil)
+}
+
+func probeLegacyTLS(ctx context.Context, address, host string, roots *x509.CertPool) Finding {
+	const name = "Legacy TLS"
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return checkError(name, err)
+	}
+	defer conn.Close()
+
+	config := &tls.Config{
+		ServerName: host,
+		RootCAs:    roots,
+		MinVersion: tls.VersionTLS10,
+		MaxVersion: tls.VersionTLS11,
+	}
+	for _, suite := range append(tls.CipherSuites(), tls.InsecureCipherSuites()...) {
+		for _, version := range suite.SupportedVersions {
+			if version == tls.VersionTLS10 || version == tls.VersionTLS11 {
+				config.CipherSuites = append(config.CipherSuites, suite.ID)
+				break
+			}
+		}
+	}
+	legacy := tls.Client(conn, config)
+	if err := legacy.HandshakeContext(ctx); err != nil {
+		var netErr net.Error
+		var certErr *tls.CertificateVerificationError
+		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) ||
+			(errors.As(err, &netErr) && netErr.Timeout()) || errors.As(err, &certErr) {
+			return checkError(name, err)
+		}
+		return Finding{Name: name, Status: Pass, Detail: "TLS 1.0/1.1 not accepted by Sonar's probe"}
+	}
+	return Finding{Name: name, Status: Warn, Detail: tls.VersionName(legacy.ConnectionState().Version) + " accepted"}
+}
 
 const (
 	minRSAKeyBits         = 2048

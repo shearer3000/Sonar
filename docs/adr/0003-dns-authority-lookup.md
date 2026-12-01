@@ -4,6 +4,9 @@ Date: 2026-12-01
 
 Status: Accepted
 
+The RDAP fallback portion of this decision is superseded by
+[ADR 0008](0008-additional-low-cost-diagnostics.md).
+
 ## Context
 
 Sonar currently resolves public A/AAAA records and displays configured origin

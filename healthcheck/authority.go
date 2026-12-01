@@ -3,6 +3,7 @@ package healthcheck
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -133,8 +134,6 @@ func lookupDNSAuthority(
 	ctx context.Context,
 	host string,
 	lookupNS func(context.Context, string) ([]*net.NS, error),
-	client *http.Client,
-	rdapBaseURL string,
 ) DNSAuthority {
 	normalized := normalizeHost(host)
 	if normalized == "" || net.ParseIP(normalized) != nil || lookupNS == nil {
@@ -168,14 +167,6 @@ func lookupDNSAuthority(
 	if provider := matchStaticProviders(auth.Nameservers); provider != "" {
 		auth.Provider = provider
 		auth.Source = "static"
-		return auth
-	}
-
-	if rdapBaseURL != "" && client != nil {
-		if provider := lookupRDAPProvider(ctx, client, rdapBaseURL, auth.Zone, auth.Nameservers); provider != "" {
-			auth.Provider = provider
-			auth.Source = "rdap"
-		}
 	}
 
 	return auth
@@ -228,14 +219,6 @@ func isPublicSuffix(domain string) bool {
 	return multiLabelPublicSuffixes[domain]
 }
 
-func registrableDomain(host string) string {
-	candidates := zoneCandidates(normalizeHost(host))
-	if len(candidates) == 0 {
-		return ""
-	}
-	return candidates[len(candidates)-1]
-}
-
 func matchStaticProviders(nameservers []string) string {
 	seen := make(map[string]bool)
 	var providers []string
@@ -266,6 +249,10 @@ func matchSingleProvider(ns string) string {
 
 type rdapResponse struct {
 	Entities []rdapEntity `json:"entities"`
+	Events   []struct {
+		Action string `json:"eventAction"`
+		Date   string `json:"eventDate"`
+	} `json:"events"`
 }
 
 type rdapEntity struct {
@@ -274,59 +261,62 @@ type rdapEntity struct {
 	Entities   []rdapEntity `json:"entities"`
 }
 
-func lookupRDAPProvider(ctx context.Context, client *http.Client, baseURL, zone string, nameservers []string) string {
+func checkRegistration(ctx context.Context, client *http.Client, baseURL string, auth *DNSAuthority) Finding {
+	const name = "Domain expiry"
+	if auth.Zone == "" {
+		return unknownZone(name, auth.Err)
+	}
 	rdapCtx, cancel := context.WithTimeout(ctx, rdapTimeout)
 	defer cancel()
 
-	var domains []string
-	seen := make(map[string]bool)
-	addDomain := func(d string) {
-		if d != "" && !seen[d] {
-			seen[d] = true
-			domains = append(domains, d)
+	endpoint := strings.TrimRight(baseURL, "/") + "/domain/" + url.PathEscape(auth.Zone)
+	payload, err := fetchRDAP(rdapCtx, client, endpoint)
+	if err != nil {
+		return Finding{Name: name, Status: Notice, Detail: "UNKNOWN (RDAP: " + err.Error() + ")", Err: err}
+	}
+	if auth.Provider == "" {
+		if owner := extractRDAPOwner(payload.Entities); owner != "" {
+			auth.Provider = owner
+			auth.Source = "rdap"
 		}
 	}
-	for _, ns := range nameservers {
-		if apex := registrableDomain(ns); apex != "" && apex != zone {
-			addDomain(apex)
-			break
+	for _, event := range payload.Events {
+		if !strings.EqualFold(event.Action, "expiration") {
+			continue
 		}
+		expires, err := time.Parse(time.RFC3339, event.Date)
+		if err != nil {
+			return Finding{Name: name, Status: Notice, Detail: "UNKNOWN (registry returned an invalid expiry date)", Err: err}
+		}
+		return domainExpiry(expires, time.Now())
 	}
-	addDomain(zone)
-
-	base := strings.TrimRight(baseURL, "/")
-	for _, domain := range domains {
-		if rdapCtx.Err() != nil {
-			return ""
-		}
-		endpoint := base + "/domain/" + url.PathEscape(domain)
-		if owner := fetchRDAPOwner(rdapCtx, client, endpoint); owner != "" {
-			return owner
-		}
-	}
-	return ""
+	return Finding{Name: name, Status: Notice, Detail: "UNKNOWN (registry does not publish expiry)"}
 }
 
-func fetchRDAPOwner(ctx context.Context, client *http.Client, endpoint string) string {
+func domainExpiry(expires, now time.Time) Finding {
+	remaining := expires.Sub(now)
+	return Finding{Name: "Domain expiry", Status: expiryStatus(remaining),
+		Detail: fmt.Sprintf("expires %s (%dd)", expires.UTC().Format(time.RFC3339), int(remaining.Hours()/24))}
+}
+
+func fetchRDAP(ctx context.Context, client *http.Client, endpoint string) (rdapResponse, error) {
+	var payload rdapResponse
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return ""
+		return payload, err
 	}
 	req.Header.Set("Accept", "application/rdap+json, application/json")
 	req.Header.Set("User-Agent", "Sonar/0.1")
 	resp, err := client.Do(req)
 	if err != nil {
-		return ""
+		return payload, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return ""
+		return payload, fmt.Errorf("HTTP %s", resp.Status)
 	}
-	var payload rdapResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRDAPBodyBytes)).Decode(&payload); err != nil {
-		return ""
-	}
-	return extractRDAPOwner(payload.Entities)
+	err = json.NewDecoder(io.LimitReader(resp.Body, maxRDAPBodyBytes)).Decode(&payload)
+	return payload, err
 }
 
 func extractRDAPOwner(entities []rdapEntity) string {

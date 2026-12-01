@@ -42,6 +42,17 @@ HTTP protocol. TLS below 1.2 or a weak key (RSA under 2048 bits, ECDSA weaker
 than P-256) reports `WARN`. `Response time` reports `NOTICE` above 3 seconds.
 Servers that only support TLS 1.0/1.1 fail HTTPS with an explanatory `ERROR`.
 
+[ADR 0008](docs/adr/0008-additional-low-cost-diagnostics.md) adds these findings:
+
+- `Domain expiry`: RDAP registration expiry, with the same 30- and 14-day
+  thresholds as certificates. Unknown expiry is advisory.
+- `Legacy TLS`: a separate verified probe warns if it negotiates TLS 1.0 or 1.1.
+  A passing probe does not rule out legacy ciphers Go cannot offer.
+- `SPF` and `DMARC`: missing records are advisory; duplicate records and weak
+  or invalid policies can fail the site. DMARC monitoring (`p=none`) is advisory.
+- `Apex/www`: checks DNS, verified HTTPS, and the HTTP redirect destination of
+  the other hostname. A missing counterpart is advisory.
+
 The CLI exits with `0` when required checks pass, `1` for failed/errored site
 checks, or `2` for invalid invocation or an incomplete/failed run. `go run` may
 wrap nonzero exit codes; use the built executable when scripting.

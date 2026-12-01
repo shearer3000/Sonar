@@ -1,6 +1,7 @@
 package healthcheck
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -12,12 +13,64 @@ import (
 	"io"
 	"log"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestLegacyTLSProbe(t *testing.T) {
+	for _, tt := range []struct {
+		name, host, detail string
+		version, cipher    uint16
+		want               Status
+	}{
+		{"TLS 1.0 with insecure cipher", "example.com", "TLS 1.0 accepted", tls.VersionTLS10, tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA, Warn},
+		{"TLS 1.1", "example.com", "TLS 1.1 accepted", tls.VersionTLS11, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, Warn},
+		{"modern only", "example.com", "TLS 1.0/1.1 not accepted by Sonar's probe", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, Pass},
+		{"certificate hostname mismatch", "wrong.example", "certificate", tls.VersionTLS11, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, Error},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("legacy TLS probe sent an HTTP request")
+			}))
+			server.Config.ErrorLog = log.New(io.Discard, "", 0)
+			server.TLS = &tls.Config{MinVersion: tt.version, MaxVersion: tt.version, CipherSuites: []uint16{tt.cipher}}
+			server.StartTLS()
+			t.Cleanup(server.Close)
+			roots := x509.NewCertPool()
+			roots.AddCert(server.Certificate())
+			got := probeLegacyTLS(context.Background(), server.Listener.Addr().String(), tt.host, roots)
+			if got.Status != tt.want || !strings.Contains(got.Detail, tt.detail) {
+				t.Errorf("got %+v, want %s containing %q", got, tt.want, tt.detail)
+			}
+		})
+	}
+}
+
+func TestLegacyTLSProbeNetworkErrors(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	got := probeLegacyTLS(ctx, address, "example.com", nil)
+	if got.Status != Error || !errors.Is(got.Err, context.DeadlineExceeded) {
+		t.Errorf("stalled handshake: got %+v, want deadline error", got)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got = probeLegacyTLS(context.Background(), address, "example.com", nil)
+	if got.Status != Error || got.Err == nil {
+		t.Errorf("closed listener: got %+v, want a connection error", got)
+	}
+}
 
 func TestTLSFinding(t *testing.T) {
 	rsaKey := func(bits int) *rsa.PublicKey {

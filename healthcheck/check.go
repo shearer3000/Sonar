@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,8 +23,8 @@ const (
 )
 
 const (
-	certNoticeWindow = 30 * 24 * time.Hour
-	certWarnWindow   = 14 * 24 * time.Hour
+	expiryNoticeWindow = 30 * 24 * time.Hour
+	expiryWarnWindow   = 14 * 24 * time.Hour
 )
 
 type Target struct {
@@ -59,7 +61,9 @@ func (r Result) Passed() bool {
 }
 
 func Check(ctx context.Context, target Target) Result {
-	return check(ctx, target, net.DefaultResolver.LookupIPAddr, net.DefaultResolver.LookupNS, &http.Client{Timeout: 10 * time.Second}, defaultRDAPBaseURL)
+	resolver := net.DefaultResolver
+	return check(ctx, target, resolver.LookupIPAddr, resolver.LookupNS, resolver.LookupTXT,
+		&http.Client{Timeout: 10 * time.Second}, defaultRDAPBaseURL, checkLegacyTLS)
 }
 
 func check(
@@ -67,18 +71,38 @@ func check(
 	target Target,
 	lookup func(context.Context, string) ([]net.IPAddr, error),
 	lookupNS func(context.Context, string) ([]*net.NS, error),
+	lookupTXT func(context.Context, string) ([]string, error),
 	client *http.Client,
 	rdapBaseURL string,
+	legacyProbe func(context.Context, string) Finding,
 ) (result Result) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	result = Result{Target: target, StartedAt: time.Now()}
 	defer func() { result.FinishedAt = time.Now() }()
 
-	authorityCh := make(chan DNSAuthority, 1)
-	go func() {
-		authorityCh <- lookupDNSAuthority(ctx, target.Host, lookupNS, client, rdapBaseURL)
-	}()
+	noRedirects := *client
+	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	var diagnostics sync.WaitGroup
+	var legacy Finding
+	var zoneFindings []Finding
+	diagnostics.Go(func() { legacy = legacyProbe(ctx, target.Host) })
+	diagnostics.Go(func() {
+		auth := lookupDNSAuthority(ctx, target.Host, lookupNS)
+		zone, zoneErr := auth.Zone, auth.Err
+		var expiry, spf, dmarc, apex Finding
+		var zoneChecks sync.WaitGroup
+		zoneChecks.Go(func() { expiry = checkRegistration(ctx, client, rdapBaseURL, &auth) })
+		zoneChecks.Go(func() { spf = checkSPF(ctx, lookupTXT, zone, zoneErr) })
+		zoneChecks.Go(func() { dmarc = checkDMARC(ctx, lookupTXT, zone, zoneErr) })
+		zoneChecks.Go(func() { apex = checkApexWWW(ctx, &noRedirects, lookup, target.Host, zone) })
+		zoneChecks.Wait()
+		result.DNSAuthority = auth
+		zoneFindings = []Finding{expiry, spf, dmarc}
+		if apex.Name != "" {
+			zoneFindings = append(zoneFindings, apex)
+		}
+	})
 
 	addresses, err := lookup(ctx, target.Host)
 	dns := Finding{Name: "Public IPs", Status: Pass}
@@ -94,8 +118,6 @@ func check(
 		dns.Detail = strings.Join(result.Addresses, ", ")
 	}
 
-	noRedirects := *client
-	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	requested := time.Now()
 	response, err := getHeaders(ctx, &noRedirects, "https://"+target.Host)
 	elapsed := time.Since(requested)
@@ -117,28 +139,40 @@ func check(
 	}
 
 	result.Findings = append([]Finding{dns, https}, connection...)
-	result.Findings = append(result.Findings, checkRedirect(ctx, &noRedirects, target.Host))
+	redirect, _ := checkRedirect(ctx, &noRedirects, target.Host)
+	result.Findings = append(result.Findings, redirect)
 	result.Findings = append(result.Findings, securityHeaders...)
-	result.DNSAuthority = <-authorityCh
+	diagnostics.Wait()
+	result.Findings = append(result.Findings, legacy)
+	result.Findings = append(result.Findings, zoneFindings...)
 	return result
 }
 
 func certificateExpiry(notAfter, now time.Time, responseStatus string) Finding {
 	remaining := notAfter.Sub(now)
-	finding := Finding{Name: "HTTPS", Status: Pass}
+	finding := Finding{Name: "HTTPS", Status: expiryStatus(remaining)}
 	note := ""
-	switch {
-	case remaining <= certWarnWindow:
-		finding.Status = Warn
+	switch finding.Status {
+	case Warn:
 		note = " - renew within 14 days"
-	case remaining <= certNoticeWindow:
-		finding.Status = Notice
+	case Notice:
 		note = " - renew within 30 days"
 	}
 	exp := notAfter.UTC()
 	finding.Detail = fmt.Sprintf("certificate valid; expires %s (%dd%s); %s",
 		exp.Format(time.RFC3339), int(remaining.Hours()/24), note, responseStatus)
 	return finding
+}
+
+func expiryStatus(remaining time.Duration) Status {
+	switch {
+	case remaining <= expiryWarnWindow:
+		return Warn
+	case remaining <= expiryNoticeWindow:
+		return Notice
+	default:
+		return Pass
+	}
 }
 
 func checkError(name string, err error) Finding {
@@ -159,9 +193,10 @@ func getHeaders(ctx context.Context, client *http.Client, address string) (*http
 	return response, nil
 }
 
-func checkRedirect(ctx context.Context, client *http.Client, host string) Finding {
+func checkRedirect(ctx context.Context, client *http.Client, host string) (Finding, *url.URL) {
 	finding := Finding{Name: "HTTP redirect", Status: Fail}
 	address := "http://" + host
+	var destination *url.URL
 	var chain []string
 	seen := make(map[string]bool)
 	for redirects := 0; ; redirects++ {
@@ -169,11 +204,11 @@ func checkRedirect(ctx context.Context, client *http.Client, host string) Findin
 		finding.Detail = strings.Join(chain, " -> ")
 		if seen[address] {
 			finding.Detail += " (redirect loop)"
-			return finding
+			return finding, nil
 		}
 		if redirects > 10 {
 			finding.Detail += " (too many redirects)"
-			return finding
+			return finding, nil
 		}
 		seen[address] = true
 		response, err := getHeaders(ctx, client, address)
@@ -181,31 +216,33 @@ func checkRedirect(ctx context.Context, client *http.Client, host string) Findin
 			finding.Status = Error
 			finding.Err = err
 			finding.Detail += ": " + err.Error()
-			return finding
+			return finding, nil
 		}
 		switch response.StatusCode {
 		case 301, 302, 303, 307, 308:
 			next, err := response.Location()
 			if err != nil {
 				finding.Detail += ": invalid or missing redirect Location"
-				return finding
+				return finding, nil
 			}
 			if next.Scheme != "http" && next.Scheme != "https" {
 				finding.Detail += ": unsupported redirect scheme " + next.Scheme
-				return finding
+				return finding, nil
 			}
 			if response.Request.URL.Scheme == "https" && next.Scheme == "http" {
 				finding.Detail += " -> " + next.String() + " (HTTPS downgrade)"
-				return finding
+				return finding, nil
 			}
+			destination = next
 			address = next.String()
 		default:
-			if response.Request.URL.Scheme == "https" {
+			if destination != nil && destination.Scheme == "https" {
 				finding.Status = Pass
+				return finding, destination
 			} else {
 				finding.Detail += " (does not redirect to HTTPS)"
 			}
-			return finding
+			return finding, nil
 		}
 	}
 }

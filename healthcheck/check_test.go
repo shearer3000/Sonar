@@ -67,6 +67,10 @@ func TestCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client := localClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Host == "rdap.test" {
+					_, _ = io.WriteString(w, `{"events":[{"eventAction":"expiration","eventDate":"2099-01-02T03:04:05Z"}]}`)
+					return
+				}
 				if r.TLS == nil {
 					switch tt.mode {
 					case "no-redirect":
@@ -103,7 +107,10 @@ func TestCheck(t *testing.T) {
 					return
 				}
 			}), tt.untrusted)
-			lookup := func(context.Context, string) ([]net.IPAddr, error) {
+			lookup := func(_ context.Context, host string) ([]net.IPAddr, error) {
+				if host == "www.example.test" {
+					return nil, &net.DNSError{IsNotFound: true}
+				}
 				if tt.dnsError == "empty" {
 					return nil, nil
 				}
@@ -118,17 +125,28 @@ func TestCheck(t *testing.T) {
 				}
 				return []*net.NS{{Host: "aria.ns.cloudflare.com."}}, nil
 			}
-			result := check(context.Background(), Target{Host: "example.test"}, lookup, lookupNS, client, "")
-			wantFindings := 5 + len(securityHeaderNames)
+			result := check(context.Background(), Target{Host: "example.test"}, lookup, lookupNS, missingTXT, client, "https://rdap.test", noLegacyTLS)
+			additional := map[string]Status{"Domain expiry": Pass, "SPF": Notice, "DMARC": Notice, "Legacy TLS": Pass}
+			if tt.dnsError == "" {
+				additional["Apex/www"] = Notice
+			}
+			if tt.dnsError != "" || tt.untrusted {
+				additional["Domain expiry"] = Notice
+			}
+			wantFindings := 5 + len(securityHeaderNames) + len(additional)
 			if tt.untrusted {
 				// TLS and Response time are omitted when HTTPS fails.
-				wantFindings = 3 + len(securityHeaderNames)
+				wantFindings -= 2
 			}
 			if len(result.Findings) != wantFindings {
 				t.Fatalf("missing checks: %+v", result)
 			}
 			for _, finding := range result.Findings {
 				want := Pass
+				if status, ok := additional[finding.Name]; ok {
+					want = status
+					delete(additional, finding.Name)
+				}
 				if status, ok := tt.want[finding.Name]; ok {
 					want = status
 				}
@@ -142,6 +160,9 @@ func TestCheck(t *testing.T) {
 				if finding.Name == "TLS" && !strings.Contains(finding.Detail, "TLS 1.3; RSA 2048; issuer ") {
 					t.Errorf("TLS detail missing version, key, or issuer: %q", finding.Detail)
 				}
+			}
+			if len(additional) != 0 {
+				t.Errorf("missing diagnostics: %v", additional)
 			}
 			if result.Passed() != (len(tt.want) == 0) {
 				t.Errorf("incorrect overall result: %+v", result)
@@ -207,13 +228,27 @@ func TestCheckDeadline(t *testing.T) {
 		return []net.IPAddr{{IP: net.ParseIP("192.0.2.1")}}, nil
 	}, func(context.Context, string) ([]*net.NS, error) {
 		return nil, context.DeadlineExceeded
-	}, client, "")
+	}, missingTXT, client, "https://rdap.test", func(ctx context.Context, _ string) Finding {
+		<-ctx.Done()
+		return checkError("Legacy TLS", ctx.Err())
+	})
 	for _, finding := range result.Findings[1:] {
-		if finding.Status != Error || !errors.Is(finding.Err, context.DeadlineExceeded) {
-			t.Errorf("expected explicit deadline error: %+v", finding)
+		want := Error
+		switch finding.Name {
+		case "Domain expiry", "SPF", "DMARC":
+			want = Notice
+		}
+		if finding.Status != want || !errors.Is(finding.Err, context.DeadlineExceeded) {
+			t.Errorf("expected explicit deadline with status %s: %+v", want, finding)
 		}
 	}
 }
+
+func missingTXT(context.Context, string) ([]string, error) {
+	return nil, &net.DNSError{IsNotFound: true}
+}
+
+func noLegacyTLS(context.Context, string) Finding { return Finding{Name: "Legacy TLS", Status: Pass} }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
@@ -247,7 +282,11 @@ func localClient(t *testing.T, handler http.Handler, untrusted bool) *http.Clien
 		} else {
 			request.URL.Host = plainURL.Host
 		}
-		return transport.RoundTrip(request)
+		response, err := transport.RoundTrip(request)
+		if response != nil {
+			response.Request = r
+		}
+		return response, err
 	})}
 }
 
@@ -283,7 +322,7 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 			}
 			return nil, errors.New("no NS at subdomain")
 		}
-		got := lookupDNSAuthority(context.Background(), "www.terabyte.co.nz", lookupNS, nil, "")
+		got := lookupDNSAuthority(context.Background(), "www.terabyte.co.nz", lookupNS)
 		wantNS := []string{"aria.ns.cloudflare.com", "nash.ns.cloudflare.com"}
 		if got.Zone != "terabyte.co.nz" || got.Provider != "Cloudflare" || got.Source != "static" || !reflect.DeepEqual(got.Nameservers, wantNS) || got.Err != nil {
 			t.Fatalf("unexpected authority: %+v", got)
@@ -300,7 +339,7 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 				{Host: "ns1.1stdomains.net.nz."},
 			}, nil
 		}
-		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, nil, "")
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS)
 		if got.Provider != "1st Domains, AWS Route 53" || got.Source != "static" {
 			t.Fatalf("got provider=%q source=%q", got.Provider, got.Source)
 		}
@@ -320,7 +359,7 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 		lookupNS := func(context.Context, string) ([]*net.NS, error) {
 			return nil, errors.New("NS lookup failed")
 		}
-		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, client, "")
+		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, missingTXT, client, "https://rdap.test", noLegacyTLS)
 		if !result.Passed() {
 			t.Fatalf("NS lookup error must not fail site: %+v", result)
 		}
@@ -331,13 +370,14 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 }
 
 func TestLookupDNSAuthorityRDAP(t *testing.T) {
-	t.Run("queries NS domain and extracts vCard fn", func(t *testing.T) {
+	t.Run("shares the zone lookup between expiry and provider fallback", func(t *testing.T) {
 		var requestedPaths []string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			requestedPaths = append(requestedPaths, r.URL.Path)
-			if r.URL.Path == "/domain/customdns.co.nz" {
+			if r.URL.Path == "/domain/example.co.nz" {
 				w.Header().Set("Content-Type", "application/rdap+json")
-				_, _ = io.WriteString(w, `{"entities":[{"roles":["registrant"],"vcardArray":["vcard",[["fn",{},"text","Custom DNS Ltd"]]]}]}`)
+				_, _ = io.WriteString(w, `{"entities":[{"roles":["registrant"],"vcardArray":["vcard",[["fn",{},"text","Custom DNS Ltd"]]]}],
+					"events":[{"eventAction":"registration","eventDate":"2000-01-01T00:00:00Z"},{"eventAction":"expiration","eventDate":"2099-01-02T03:04:05Z"}]}`)
 				return
 			}
 			http.NotFound(w, r)
@@ -347,11 +387,15 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
 			return []*net.NS{{Host: "ns1.customdns.co.nz."}}, nil
 		}
-		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, server.Client(), server.URL)
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS)
+		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &got)
 		if got.Provider != "Custom DNS Ltd" || got.Source != "rdap" {
 			t.Fatalf("got %+v, want Custom DNS Ltd via rdap", got)
 		}
-		if !reflect.DeepEqual(requestedPaths, []string{"/domain/customdns.co.nz"}) {
+		if expiry.Status != Pass || !strings.Contains(expiry.Detail, "2099-01-02T03:04:05Z") {
+			t.Errorf("unexpected expiry: %+v", expiry)
+		}
+		if !reflect.DeepEqual(requestedPaths, []string{"/domain/example.co.nz"}) {
 			t.Errorf("requested %v", requestedPaths)
 		}
 	})
@@ -369,13 +413,17 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
 			return []*net.NS{{Host: "ns1.example.co.nz."}}, nil
 		}
-		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, server.Client(), server.URL)
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS)
+		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &got)
 		if got.Provider != "Example Registrar Inc." || got.Source != "rdap" {
 			t.Fatalf("got %+v, want Example Registrar Inc.", got)
 		}
+		if expiry.Status != Notice || !strings.Contains(expiry.Detail, "registry does not publish expiry") {
+			t.Errorf("unexpected expiry: %+v", expiry)
+		}
 	})
 
-	t.Run("RDAP failure falls back to unknown without error", func(t *testing.T) {
+	t.Run("RDAP failure reports advisory without changing authority", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}))
@@ -384,9 +432,13 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
 			return []*net.NS{{Host: "ns1.unknown-provider.example."}}, nil
 		}
-		got := lookupDNSAuthority(context.Background(), "example.test", lookupNS, server.Client(), server.URL)
+		got := lookupDNSAuthority(context.Background(), "example.test", lookupNS)
+		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &got)
 		if got.Provider != "" || got.Source != "" || got.Err != nil || len(got.Nameservers) != 1 {
-			t.Fatalf("expected silent unknown fallback, got %+v", got)
+			t.Fatalf("expected unknown provider, got %+v", got)
+		}
+		if expiry.Status != Notice || expiry.Err == nil || !strings.Contains(expiry.Detail, "500") {
+			t.Errorf("unexpected expiry: %+v", expiry)
 		}
 	})
 }

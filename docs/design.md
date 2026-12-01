@@ -33,8 +33,9 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
   DNS lookups, walking up parent labels from subdomains to the zone apex while
   stopping before TLDs and common multi-label public suffixes.
 - Identify a human-friendly DNS provider/owner using a built-in static NS suffix
-  table, with a bounded HTTPS RDAP JSON fallback when the provider is not in the
-  table (see [ADR 0003](adr/0003-dns-authority-lookup.md)).
+  table, with an owner from the zone's RDAP response as a fallback (see
+  [ADR 0003](adr/0003-dns-authority-lookup.md) and
+  [ADR 0008](adr/0008-additional-low-cost-diagnostics.md)).
 - Display the provider alongside the resolved nameserver hostnames (or `UNKNOWN`
   when unrecognised or unavailable). This is informational and does not make the
   site fail.
@@ -101,6 +102,18 @@ response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md) and
 - Detect redirect loops, excessive redirects, and HTTPS-to-HTTP downgrades.
 - Report an HTTP response that does not redirect to HTTPS as a failed check.
 - Keep this finding separate from the HSTS result.
+
+### Additional diagnostics
+
+[ADR 0008](adr/0008-additional-low-cost-diagnostics.md) adds:
+
+- Domain registration expiry from the zone's RDAP response, using the same
+  thresholds as certificate expiry. Unavailable expiry is advisory.
+- A separate, certificate-verified TLS 1.0/1.1 handshake probe. It sends no
+  application data and does not change the normal HTTPS check.
+- Zone-level SPF and DMARC TXT checks. Missing records are advisory.
+- An apex/`www` counterpart check for DNS, verified HTTPS, and the final
+  HTTP-to-HTTPS redirect destination.
 
 ## CLI experience
 
