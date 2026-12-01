@@ -7,3 +7,4 @@
 | 0003 | [Authoritative DNS nameserver lookup](0003-dns-authority-lookup.md) | 🟢 accepted |
 | 0004 | [Dedicated security headers module and expanded header checks](0004-security-headers.md) | 🟢 accepted |
 | 0005 | [Extended security header checks (disclosure, cookies, CORS, cross-origin, and CSP hygiene)](0005-extended-security-headers.md) | 🟡 proposed |
+| 0006 | [Certificate expiry warnings](0006-certificate-expiry-warning.md) | 🟢 accepted |

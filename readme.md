@@ -32,7 +32,10 @@ the whole run after five minutes. Press Ctrl+C to cancel.
 Status legend (printed at the top of terminal output; redirected output stays
 plain, or set `NO_COLOR=1` to disable colour):
 
-🟢 **PASS** ok &nbsp;&nbsp; 🟠 **WARN** warning &nbsp;&nbsp; 🟠 **FAIL** policy failed &nbsp;&nbsp; 🔴 **ERROR** error or missing
+🟢 **PASS** ok &nbsp;&nbsp; 🟡 **NOTICE** advisory &nbsp;&nbsp; 🟠 **WARN** warning &nbsp;&nbsp; 🟠 **FAIL** policy failed &nbsp;&nbsp; 🔴 **ERROR** error or missing
+
+HTTPS certificates expiring within 30 days report `NOTICE` (advisory, does not
+fail the site); within 14 days they report `WARN`.
 
 The CLI exits with `0` when required checks pass, `1` for failed/errored site
 checks, or `2` for invalid invocation or an incomplete/failed run. `go run` may

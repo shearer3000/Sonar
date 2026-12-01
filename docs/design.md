@@ -1,6 +1,6 @@
 # Sonar design
 
-Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md), [ADR 0002](adr/0002-csp-check.md), [ADR 0003](adr/0003-dns-authority-lookup.md), and [ADR 0004](adr/0004-security-headers.md).
+Status: Approved for initial PoC implementation; see [ADR 0001](adr/0001-initial-cli.md), [ADR 0002](adr/0002-csp-check.md), [ADR 0003](adr/0003-dns-authority-lookup.md), [ADR 0004](adr/0004-security-headers.md), and [ADR 0006](adr/0006-certificate-expiry-warning.md).
 
 ## Purpose
 
@@ -45,6 +45,10 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
 - Request the target over HTTPS with normal certificate and hostname validation.
 - Report TLS or connection failures explicitly; never disable certificate
   verification to obtain a passing result.
+- Display the leaf certificate's expiry and days remaining. Report `NOTICE`
+  (yellow, advisory; does not fail the site) at 30 days or less, and `WARN`
+  (orange; fails the site) at 14 days or less (see
+  [ADR 0006](adr/0006-certificate-expiry-warning.md)).
 - Pass the HSTS check when the target's HTTPS response contains a valid
   `Strict-Transport-Security` policy with `max-age > 0`.
 - Treat a missing, invalid, or disabled policy (`max-age=0`) as a failed check.

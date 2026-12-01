@@ -19,6 +19,7 @@ var defaultTargets = []healthcheck.Target{
 	{Host: "www.terabyte.co.nz"},
 	{Host: "www.buddlefindlay.com"},
 	{Host: "www.queenstownairport.co.nz"},
+	{Host: "www.realnz.com"},
 }
 
 func main() {
@@ -104,8 +105,9 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 }
 
 func printLegend(out io.Writer, color bool) error {
-	_, err := fmt.Fprintf(out, "%s ok  %s warning  %s policy failed  %s error or missing\n\n",
+	_, err := fmt.Fprintf(out, "%s ok  %s advisory  %s warning  %s policy failed  %s error or missing\n\n",
 		formatStatus(healthcheck.Pass, color),
+		formatStatus(healthcheck.Notice, color),
 		formatStatus(healthcheck.Warn, color),
 		formatStatus(healthcheck.Fail, color),
 		formatStatus(healthcheck.Error, color),
@@ -158,6 +160,8 @@ func formatStatus(status healthcheck.Status, color bool) string {
 	switch status {
 	case healthcheck.Pass:
 		code = "32"
+	case healthcheck.Notice:
+		code = "33"
 	case healthcheck.Warn, healthcheck.Fail:
 		code = "38;5;208"
 	case healthcheck.Error:

@@ -148,6 +148,44 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+func TestCertificateExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	tests := []struct {
+		name      string
+		remaining time.Duration
+		want      Status
+		note      string
+	}{
+		{"well before expiry", 90 * day, Pass, ""},
+		{"just outside 30 days", 30*day + time.Minute, Pass, ""},
+		{"exactly 30 days", 30 * day, Notice, "renew within 30 days"},
+		{"just outside 14 days", 14*day + time.Minute, Notice, "renew within 30 days"},
+		{"exactly 14 days", 14 * day, Warn, "renew within 14 days"},
+		{"one day left", day, Warn, "renew within 14 days"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := certificateExpiry(now.Add(tt.remaining), now, "200 OK")
+			if got.Status != tt.want || !strings.Contains(got.Detail, "expires ") || !strings.Contains(got.Detail, tt.note) {
+				t.Errorf("got %+v, want %s with %q", got, tt.want, tt.note)
+			}
+		})
+	}
+}
+
+func TestPassedAllowsNotice(t *testing.T) {
+	for _, tt := range []struct {
+		status Status
+		want   bool
+	}{{Pass, true}, {Notice, true}, {Warn, false}} {
+		result := Result{Findings: []Finding{{Name: "Public IPs", Status: Pass}, {Name: "HTTPS", Status: tt.status}}}
+		if result.Passed() != tt.want {
+			t.Errorf("%s: Passed() = %t, want %t", tt.status, result.Passed(), tt.want)
+		}
+	}
+}
+
 func TestCheckDeadline(t *testing.T) {
 	client := localClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {

@@ -55,7 +55,6 @@ replacement.
   informational authoritative NS identification in
   [ADR 0003](adr/0003-dns-authority-lookup.md)).
 - CSP directive validation and other HTTP security headers.
-- Certificate-expiry warnings.
 
 ## Configuration
 

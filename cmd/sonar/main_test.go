@@ -48,7 +48,7 @@ func TestRun(t *testing.T) {
 			}
 			if len(tt.hosts) > 0 {
 				expected := append([]string{
-					"PASS ok  WARN warning  FAIL policy failed  ERROR error or missing",
+					"PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing",
 					"Origin IP",
 					"UNKNOWN",
 					"HSTS",
@@ -76,9 +76,9 @@ func TestPrintLegendColors(t *testing.T) {
 		if err := printLegend(&out, color); err != nil {
 			t.Fatal(err)
 		}
-		want := "PASS ok  WARN warning  FAIL policy failed  ERROR error or missing\n\n"
+		want := "PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing\n\n"
 		if color {
-			want = "\x1b[32mPASS\x1b[0m ok  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[38;5;208mFAIL\x1b[0m policy failed  \x1b[31mERROR\x1b[0m error or missing\n\n"
+			want = "\x1b[32mPASS\x1b[0m ok  \x1b[33mNOTICE\x1b[0m advisory  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[38;5;208mFAIL\x1b[0m policy failed  \x1b[31mERROR\x1b[0m error or missing\n\n"
 		}
 		if out.String() != want {
 			t.Errorf("color=%t: got %q, want %q", color, out.String(), want)

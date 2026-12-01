@@ -13,10 +13,16 @@ import (
 type Status string
 
 const (
-	Pass  Status = "PASS"
-	Warn  Status = "WARN"
-	Fail  Status = "FAIL"
-	Error Status = "ERROR"
+	Pass   Status = "PASS"
+	Notice Status = "NOTICE"
+	Warn   Status = "WARN"
+	Fail   Status = "FAIL"
+	Error  Status = "ERROR"
+)
+
+const (
+	certNoticeWindow = 30 * 24 * time.Hour
+	certWarnWindow   = 14 * 24 * time.Hour
 )
 
 type Target struct {
@@ -44,7 +50,8 @@ func (r Result) Passed() bool {
 		return false
 	}
 	for _, finding := range r.Findings {
-		if finding.Status != Pass {
+		// NOTICE is advisory and does not fail a site.
+		if finding.Status != Pass && finding.Status != Notice {
 			return false
 		}
 	}
@@ -98,9 +105,7 @@ func check(
 	} else {
 		https.Detail = "certificate valid; " + response.Status
 		if response.TLS != nil && len(response.TLS.PeerCertificates) > 0 {
-			exp := response.TLS.PeerCertificates[0].NotAfter.UTC()
-			days := int(time.Until(exp).Hours() / 24)
-			https.Detail = fmt.Sprintf("certificate valid; expires %s (%dd); %s", exp.Format(time.RFC3339), days, response.Status)
+			https = certificateExpiry(response.TLS.PeerCertificates[0].NotAfter, time.Now(), response.Status)
 		}
 		securityHeaders = checkSecurityHeaders(response.Header)
 	}
@@ -108,6 +113,24 @@ func check(
 	result.Findings = append([]Finding{dns, https, checkRedirect(ctx, &noRedirects, target.Host)}, securityHeaders...)
 	result.DNSAuthority = <-authorityCh
 	return result
+}
+
+func certificateExpiry(notAfter, now time.Time, responseStatus string) Finding {
+	remaining := notAfter.Sub(now)
+	finding := Finding{Name: "HTTPS", Status: Pass}
+	note := ""
+	switch {
+	case remaining <= certWarnWindow:
+		finding.Status = Warn
+		note = " - renew within 14 days"
+	case remaining <= certNoticeWindow:
+		finding.Status = Notice
+		note = " - renew within 30 days"
+	}
+	exp := notAfter.UTC()
+	finding.Detail = fmt.Sprintf("certificate valid; expires %s (%dd%s); %s",
+		exp.Format(time.RFC3339), int(remaining.Hours()/24), note, responseStatus)
+	return finding
 }
 
 func checkError(name string, err error) Finding {
