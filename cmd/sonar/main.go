@@ -17,9 +17,6 @@ import (
 
 var defaultTargets = []healthcheck.Target{
 	{Host: "www.terabyte.co.nz"},
-	{Host: "www.buddlefindlay.com"},
-	{Host: "www.queenstownairport.co.nz"},
-	{Host: "www.realnz.com"},
 }
 
 func main() {
