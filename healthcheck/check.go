@@ -47,17 +47,35 @@ type Result struct {
 	Findings              []Finding
 }
 
-func (r Result) Passed() bool {
+// Overall is a site-level traffic light derived from its findings.
+type Overall string
+
+const (
+	AllPassing     Overall = "ALL CHECKS PASSING"
+	Investigate    Overall = "INVESTIGATE"
+	ActionRequired Overall = "ACTION REQUIRED"
+)
+
+func (r Result) Overall() Overall {
 	if len(r.Findings) == 0 {
-		return false
+		return ActionRequired
 	}
+	overall := AllPassing
 	for _, finding := range r.Findings {
-		// NOTICE is advisory and does not fail a site.
-		if finding.Status != Pass && finding.Status != Notice {
-			return false
+		switch finding.Status {
+		case Pass:
+		case Notice, Warn:
+			overall = Investigate
+		default:
+			return ActionRequired
 		}
 	}
-	return true
+	return overall
+}
+
+// Passed reports whether the site needs no action; NOTICE and WARN are advisory.
+func (r Result) Passed() bool {
+	return r.Overall() != ActionRequired
 }
 
 func Check(ctx context.Context, target Target) Result {

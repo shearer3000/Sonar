@@ -2,7 +2,7 @@
 
 Date: 2026-12-03
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -61,10 +61,12 @@ configuration is out of scope.
 - `WARN` findings no longer fail a site or set exit code `1`. This
   supersedes the "`WARN` fails the site" behaviour in
   [ADR 0004](0004-security-headers.md),
-  [ADR 0006](0006-certificate-expiry-warning.md), and
-  [ADR 0007](0007-tls-connection-diagnostics.md). Weak or deprecated
-  security headers, `X-Powered-By`, certificates expiring within 14 days,
-  legacy TLS versions, and weak keys now produce ⚠️ and exit `0`.
+  [ADR 0006](0006-certificate-expiry-warning.md),
+  [ADR 0007](0007-tls-connection-diagnostics.md), and
+  [ADR 0008](0008-additional-low-cost-diagnostics.md). Weak or deprecated
+  security headers, `X-Powered-By`, certificates or domains expiring within
+  14 days, legacy TLS versions, weak keys, SPF/DMARC policy problems, and
+  apex/`www` HTTPS or redirect mismatches now produce ⚠️ and exit `0`.
   Scheduled runs that relied on exit code `1` to alert on these must
   inspect the report instead.
 - Scripts that parse the `PASS`/`FAIL` site header or the
@@ -75,7 +77,7 @@ configuration is out of scope.
   single space.
 - Legacy consoles without emoji support may show replacement glyphs; the
   text label keeps the report readable.
-- On acceptance, update [design.md](../design.md) (progressive report
+- Update [design.md](../design.md) (progressive report
   example, labels, summary, exit behaviour, and the `WARN` "fails the site"
   wording) and the CLI tests. Implementation should verify the derivation
   for each light, including a site with no findings, that a `WARN`-only

@@ -164,7 +164,11 @@ func TestCheck(t *testing.T) {
 			if len(additional) != 0 {
 				t.Errorf("missing diagnostics: %v", additional)
 			}
-			if result.Passed() != (len(tt.want) == 0) {
+			wantPassed := true
+			for _, status := range tt.want {
+				wantPassed = wantPassed && (status == Notice || status == Warn)
+			}
+			if result.Passed() != wantPassed {
 				t.Errorf("incorrect overall result: %+v", result)
 			}
 			if tt.dnsError == "" && !reflect.DeepEqual(result.Addresses, []string{"192.0.2.1", "2001:db8::1"}) {
@@ -203,14 +207,28 @@ func TestCertificateExpiry(t *testing.T) {
 	}
 }
 
-func TestPassedAllowsNotice(t *testing.T) {
+func TestOverall(t *testing.T) {
 	for _, tt := range []struct {
-		status Status
-		want   bool
-	}{{Pass, true}, {Notice, true}, {Warn, false}} {
-		result := Result{Findings: []Finding{{Name: "Public IPs", Status: Pass}, {Name: "HTTPS", Status: tt.status}}}
-		if result.Passed() != tt.want {
-			t.Errorf("%s: Passed() = %t, want %t", tt.status, result.Passed(), tt.want)
+		name     string
+		statuses []Status
+		want     Overall
+	}{
+		{"all pass", []Status{Pass, Pass}, AllPassing},
+		{"notice", []Status{Pass, Notice}, Investigate},
+		{"warn", []Status{Pass, Warn, Notice}, Investigate},
+		{"fail", []Status{Warn, Fail}, ActionRequired},
+		{"error", []Status{Notice, Error}, ActionRequired},
+		{"no findings", nil, ActionRequired},
+	} {
+		var result Result
+		for _, status := range tt.statuses {
+			result.Findings = append(result.Findings, Finding{Name: "check", Status: status})
+		}
+		if got := result.Overall(); got != tt.want {
+			t.Errorf("%s: Overall() = %q, want %q", tt.name, got, tt.want)
+		}
+		if result.Passed() != (tt.want != ActionRequired) {
+			t.Errorf("%s: Passed() = %t for %q", tt.name, result.Passed(), tt.want)
 		}
 	}
 }

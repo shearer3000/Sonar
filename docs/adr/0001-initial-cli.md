@@ -2,7 +2,7 @@
 
 Date: 2026-12-01
 
-Status: Accepted
+Status: Accepted (origin display partly superseded by [ADR 0011](0011-hide-unknown-origin-ip.md))
 
 ## Context
 

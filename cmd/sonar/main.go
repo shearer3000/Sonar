@@ -71,7 +71,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		return 2
 	}
 	var results []healthcheck.Result
-	failed := 0
+	counts := map[healthcheck.Overall]int{}
 	for _, target := range targets {
 		if ctx.Err() != nil {
 			break
@@ -83,9 +83,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 			return 2
 		}
 		results = append(results, result)
-		if !result.Passed() {
-			failed++
-		}
+		counts[result.Overall()]++
 		if err := printResult(out, result, color); err != nil {
 			fmt.Fprintln(errOut, "Cannot write report:", err)
 			return 2
@@ -95,19 +93,31 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		fmt.Fprintf(errOut, "Run incomplete: checked %d of %d sites: %v\n", len(results), len(targets), err)
 		return 2
 	}
-	if _, err := fmt.Fprintf(out, "Finished: %d sites - %d passed - %d failed (%s)\n",
-		len(results), len(results)-failed, failed, time.Since(started).Round(time.Millisecond)); err != nil {
+	if _, err := fmt.Fprintf(out, "Finished: %d sites - %d %s - %d %s - %d %s (%s)\n", len(results),
+		counts[healthcheck.AllPassing], overallEmoji[healthcheck.AllPassing],
+		counts[healthcheck.Investigate], overallEmoji[healthcheck.Investigate],
+		counts[healthcheck.ActionRequired], overallEmoji[healthcheck.ActionRequired],
+		time.Since(started).Round(time.Millisecond)); err != nil {
 		fmt.Fprintln(errOut, "Cannot write summary:", err)
 		return 2
 	}
-	if failed > 0 {
+	if counts[healthcheck.ActionRequired] > 0 {
 		return 1
 	}
 	return 0
 }
 
+var overallEmoji = map[healthcheck.Overall]string{
+	healthcheck.AllPassing:     "✅",
+	healthcheck.Investigate:    "⚠️",
+	healthcheck.ActionRequired: "⛔",
+}
+
 func printLegend(out io.Writer, color bool) error {
-	_, err := fmt.Fprintf(out, "%s ok  %s advisory  %s warning  %s policy failed  %s error or missing\n\n",
+	_, err := fmt.Fprintf(out, "Sites:    %s  %s  %s\nFindings: %s ok  %s advisory  %s warning  %s policy failed  %s error or missing\n\n",
+		formatOverall(healthcheck.AllPassing, color),
+		formatOverall(healthcheck.Investigate, color),
+		formatOverall(healthcheck.ActionRequired, color),
 		formatStatus(healthcheck.Pass, color),
 		formatStatus(healthcheck.Notice, color),
 		formatStatus(healthcheck.Warn, color),
@@ -119,22 +129,16 @@ func printLegend(out io.Writer, color bool) error {
 
 func printResult(out io.Writer, result healthcheck.Result, color bool) error {
 	var text strings.Builder
-	status := healthcheck.Pass
-	if !result.Passed() {
-		status = healthcheck.Fail
-	}
-	fmt.Fprintf(&text, "%-38s %s\n", result.Target.Host, formatStatus(status, color))
+	fmt.Fprintf(&text, "%-38s %s\n", result.Target.Host, formatOverall(result.Overall(), color))
 	labelWidth := 13
 	for _, finding := range result.Findings {
 		if len(finding.Name) > labelWidth {
 			labelWidth = len(finding.Name)
 		}
 	}
-	origin := "UNKNOWN"
 	if result.Target.OriginIP != "" {
-		origin = result.Target.OriginIP + " (configured)"
+		fmt.Fprintf(&text, "  %-*s %s (configured)\n", labelWidth, "Origin IP", result.Target.OriginIP)
 	}
-	fmt.Fprintf(&text, "  %-*s %s\n", labelWidth, "Origin IP", origin)
 	fmt.Fprintf(&text, "  %-*s %s\n", labelWidth, "DNS Authority", formatDNSAuthority(result.DNSAuthority))
 	for _, finding := range result.Findings {
 		fmt.Fprintf(&text, "  %-*s %s - %s\n", labelWidth, finding.Name, formatStatus(finding.Status, color), finding.Detail)
@@ -152,6 +156,21 @@ func formatDNSAuthority(auth healthcheck.DNSAuthority) string {
 		return fmt.Sprintf("%s (%s)", auth.Provider, ns)
 	}
 	return fmt.Sprintf("UNKNOWN (%s)", ns)
+}
+
+func formatOverall(overall healthcheck.Overall, color bool) string {
+	label := string(overall)
+	if color {
+		code := map[healthcheck.Overall]string{
+			healthcheck.AllPassing:     "32",
+			healthcheck.Investigate:    "33",
+			healthcheck.ActionRequired: "31",
+		}[overall]
+		if code != "" {
+			label = "\x1b[" + code + "m" + label + "\x1b[0m"
+		}
+	}
+	return overallEmoji[overall] + " " + label
 }
 
 func formatStatus(status healthcheck.Status, color bool) string {

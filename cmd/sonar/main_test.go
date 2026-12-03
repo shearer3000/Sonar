@@ -16,27 +16,27 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	defaultHosts := []string{
-		"www.terabyte.co.nz",
-		"www.buddlefindlay.com",
-		"www.queenstownairport.co.nz",
+	var defaultHosts []string
+	for _, target := range defaultTargets {
+		defaultHosts = append(defaultHosts, target.Host)
 	}
 	tests := []struct {
-		name  string
-		args  []string
-		fail  bool
-		code  int
-		hosts []string
+		name   string
+		args   []string
+		status healthcheck.Status
+		code   int
+		hosts  []string
 	}{
-		{"default", nil, false, 0, defaultHosts},
-		{"single site", []string{"--site", "example.com"}, false, 0, []string{"example.com"}},
-		{"failed check", nil, true, 1, defaultHosts},
-		{"URL is not a hostname", []string{"--site", "https://example.com"}, false, 2, nil},
-		{"port is not a hostname", []string{"--site", "example.com:443"}, false, 2, nil},
-		{"empty hostname", []string{"--site", ""}, false, 2, nil},
-		{"unexpected argument", []string{"example.com"}, false, 2, nil},
-		{"unknown flag", []string{"--no-such-flag"}, false, 2, nil},
-		{"help", []string{"--help"}, false, 0, nil},
+		{"default", nil, healthcheck.Pass, 0, defaultHosts},
+		{"single site", []string{"--site", "example.com"}, healthcheck.Pass, 0, []string{"example.com"}},
+		{"warning is advisory", nil, healthcheck.Warn, 0, defaultHosts},
+		{"failed check", nil, healthcheck.Fail, 1, defaultHosts},
+		{"URL is not a hostname", []string{"--site", "https://example.com"}, healthcheck.Pass, 2, nil},
+		{"port is not a hostname", []string{"--site", "example.com:443"}, healthcheck.Pass, 2, nil},
+		{"empty hostname", []string{"--site", ""}, healthcheck.Pass, 2, nil},
+		{"unexpected argument", []string{"example.com"}, healthcheck.Pass, 2, nil},
+		{"unknown flag", []string{"--no-such-flag"}, healthcheck.Pass, 2, nil},
+		{"help", []string{"--help"}, healthcheck.Pass, 0, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,16 +44,15 @@ func TestRun(t *testing.T) {
 			var called []string
 			code := run(context.Background(), tt.args, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
 				called = append(called, target.Host)
-				return testResult(target, tt.fail)
+				return testResult(target, tt.status)
 			}, "")
 			if code != tt.code || !slices.Equal(called, tt.hosts) {
 				t.Fatalf("code=%d, hosts=%q; want %d, %q; diagnostics=%s", code, called, tt.code, tt.hosts, &diagnostics)
 			}
 			if len(tt.hosts) > 0 {
 				expected := append([]string{
-					"PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing",
-					"Origin IP",
-					"UNKNOWN",
+					"Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED",
+					"Findings: PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing",
 					"HSTS",
 					fmt.Sprintf("Finished: %d sites", len(tt.hosts)),
 				}, tt.hosts...)
@@ -79,9 +78,11 @@ func TestPrintLegendColors(t *testing.T) {
 		if err := printLegend(&out, color); err != nil {
 			t.Fatal(err)
 		}
-		want := "PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing\n\n"
+		want := "Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED\n" +
+			"Findings: PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing\n\n"
 		if color {
-			want = "\x1b[32mPASS\x1b[0m ok  \x1b[33mNOTICE\x1b[0m advisory  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[38;5;208mFAIL\x1b[0m policy failed  \x1b[31mERROR\x1b[0m error or missing\n\n"
+			want = "Sites:    ✅ \x1b[32mALL CHECKS PASSING\x1b[0m  ⚠️ \x1b[33mINVESTIGATE\x1b[0m  ⛔ \x1b[31mACTION REQUIRED\x1b[0m\n" +
+				"Findings: \x1b[32mPASS\x1b[0m ok  \x1b[33mNOTICE\x1b[0m advisory  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[38;5;208mFAIL\x1b[0m policy failed  \x1b[31mERROR\x1b[0m error or missing\n\n"
 		}
 		if out.String() != want {
 			t.Errorf("color=%t: got %q, want %q", color, out.String(), want)
@@ -104,14 +105,15 @@ func TestPrintResultColors(t *testing.T) {
 		if err := printResult(&out, result, color); err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"PASS - 192.0.2.1", "WARN - report-only header present", "FAIL - header missing", "ERROR - connection failed"}
+		want := []string{"PASS - 192.0.2.1", "WARN - report-only header present", "FAIL - header missing", "ERROR - connection failed",
+			"example.com                            ⛔ ACTION REQUIRED\n"}
 		if color {
 			want = []string{
 				"\x1b[32mPASS\x1b[0m - 192.0.2.1",
 				"\x1b[38;5;208mWARN\x1b[0m - report-only header present",
 				"\x1b[38;5;208mFAIL\x1b[0m - header missing",
 				"\x1b[31mERROR\x1b[0m - connection failed",
-				"example.com                            \x1b[38;5;208mFAIL\x1b[0m\n",
+				"example.com                            ⛔ \x1b[31mACTION REQUIRED\x1b[0m\n",
 			}
 		} else if strings.Contains(out.String(), "\x1b[") {
 			t.Error("plain reports must not contain colour escapes")
@@ -121,15 +123,15 @@ func TestPrintResultColors(t *testing.T) {
 				t.Errorf("color=%t: missing %q in %q", color, text, out.String())
 			}
 		}
-		if !strings.Contains(out.String(), "UNKNOWN") {
-			t.Error("unknown origin must remain visible")
+		if strings.Contains(out.String(), "Origin IP") {
+			t.Error("unconfigured origin must be omitted")
 		}
 	}
 }
 
 func TestPrintResultAlignsLongLabels(t *testing.T) {
 	result := healthcheck.Result{
-		Target: healthcheck.Target{Host: "example.com"},
+		Target: healthcheck.Target{Host: "example.com", OriginIP: "192.0.2.9"},
 		Findings: []healthcheck.Finding{
 			{Name: "HSTS", Status: healthcheck.Pass, Detail: "max-age=31536000"},
 			{Name: "X-Content-Type-Options", Status: healthcheck.Pass, Detail: "nosniff"},
@@ -140,7 +142,7 @@ func TestPrintResultAlignsLongLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"  Origin IP              UNKNOWN\n",
+		"  Origin IP              192.0.2.9 (configured)\n",
 		"  HSTS                   PASS - max-age=31536000\n",
 		"  X-Content-Type-Options PASS - nosniff\n",
 	} {
@@ -194,7 +196,7 @@ func TestPrintResultDNSAuthority(t *testing.T) {
 			if !strings.Contains(out.String(), tt.want) {
 				t.Errorf("output missing %q:\n%s", tt.want, out.String())
 			}
-			if !strings.Contains(out.String(), "example.test                           PASS\n") {
+			if !strings.Contains(out.String(), "example.test                           ✅ ALL CHECKS PASSING\n") {
 				t.Errorf("informational DNSAuthority must not fail site:\n%s", out.String())
 			}
 		})
@@ -203,13 +205,15 @@ func TestPrintResultDNSAuthority(t *testing.T) {
 
 func TestRunContinuesAfterFailure(t *testing.T) {
 	original := defaultTargets
-	defaultTargets = []healthcheck.Target{{Host: "bad.test"}, {Host: "good.test", OriginIP: "192.0.2.2"}}
+	defaultTargets = []healthcheck.Target{{Host: "bad.test"}, {Host: "warn.test"}, {Host: "good.test", OriginIP: "192.0.2.2"}}
 	t.Cleanup(func() { defaultTargets = original })
 	var out, diagnostics bytes.Buffer
+	statuses := map[string]healthcheck.Status{"bad.test": healthcheck.Error, "warn.test": healthcheck.Notice, "good.test": healthcheck.Pass}
 	code := run(context.Background(), nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
-		return testResult(target, target.Host == "bad.test")
+		return testResult(target, statuses[target.Host])
 	}, "")
-	if code != 1 || !strings.Contains(out.String(), "2 sites - 1 passed - 1 failed") ||
+	if code != 1 || !strings.Contains(out.String(), "3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔") ||
+		!strings.Contains(out.String(), "warn.test                              ⚠️ INVESTIGATE\n") ||
 		!strings.Contains(out.String(), "192.0.2.2 (configured)") ||
 		strings.Index(out.String(), "bad.test") >= strings.Index(out.String(), "good.test") {
 		t.Fatalf("code=%d, output:\n%s\ndiagnostics: %s", code, &out, &diagnostics)
@@ -221,7 +225,7 @@ func TestRunCancellation(t *testing.T) {
 	var out, diagnostics bytes.Buffer
 	code := run(ctx, nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
 		cancel()
-		return testResult(target, true)
+		return testResult(target, healthcheck.Fail)
 	}, "")
 	if code != 2 || !strings.Contains(diagnostics.String(), "Run incomplete") || strings.Contains(out.String(), "Finished:") {
 		t.Fatalf("code=%d, output=%s, diagnostics=%s", code, &out, &diagnostics)
@@ -231,7 +235,7 @@ func TestRunCancellation(t *testing.T) {
 func TestRunOutputFailure(t *testing.T) {
 	var diagnostics bytes.Buffer
 	code := run(context.Background(), nil, brokenWriter{}, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
-		return testResult(target, false)
+		return testResult(target, healthcheck.Pass)
 	}, "")
 	if code != 2 || !strings.Contains(diagnostics.String(), "Cannot write report") {
 		t.Fatalf("code=%d, diagnostics=%s", code, &diagnostics)
@@ -271,7 +275,7 @@ func TestRunSpinner(t *testing.T) {
 					defer stop()
 				}
 				target := healthcheck.Target{Host: "example.com"}
-				result := testResult(target, false)
+				result := testResult(target, healthcheck.Pass)
 				out := progressTestWriter{failReport: tt.failReport}
 				var diagnostics bytes.Buffer
 				code := run(ctx, []string{"--site", target.Host}, &out, &diagnostics, func(ctx context.Context, _ healthcheck.Target) healthcheck.Result {
@@ -297,7 +301,7 @@ func TestRunSpinner(t *testing.T) {
 					}
 				}
 				if tt.code == 0 {
-					want.WriteString("Finished: 1 sites - 1 passed - 0 failed (250ms)\n")
+					want.WriteString("Finished: 1 sites - 1 ✅ - 0 ⚠️ - 0 ⛔ (250ms)\n")
 				}
 				if code != tt.code || out.buffer.String() != want.String() {
 					t.Errorf("code=%d, stdout=%q; want %d, %q", code, &out.buffer, tt.code, &want)
@@ -337,11 +341,7 @@ func (w *progressTestWriter) Write(p []byte) (int, error) {
 	return w.buffer.Write(p)
 }
 
-func testResult(target healthcheck.Target, fail bool) healthcheck.Result {
-	status := healthcheck.Pass
-	if fail {
-		status = healthcheck.Fail
-	}
+func testResult(target healthcheck.Target, status healthcheck.Status) healthcheck.Result {
 	return healthcheck.Result{
 		Target:   target,
 		Findings: []healthcheck.Finding{{Name: "HSTS", Status: status, Detail: "test policy"}},

@@ -23,8 +23,9 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
 - Represent public-facing and origin addresses separately.
 - Allow a known origin address to be supplied in the hardwired target metadata.
   Identify it as configured information, not an independently verified discovery.
-- Display `UNKNOWN` when the origin is not known. This is informational and does
-  not make the site fail.
+- Show the origin line only when an origin is configured; omit it otherwise.
+  This is informational and does not make the site fail (see
+  [ADR 0011](adr/0011-hide-unknown-origin-ip.md)).
 - Do not infer the origin from public DNS or response headers alone.
 
 ### DNS authority
@@ -47,7 +48,7 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
   verification to obtain a passing result.
 - Display the leaf certificate's expiry and days remaining. Report `NOTICE`
   (yellow, advisory; does not fail the site) at 30 days or less, and `WARN`
-  (orange; fails the site) at 14 days or less (see
+  (orange; advisory, marks the site ⚠️) at 14 days or less (see
   [ADR 0006](adr/0006-certificate-expiry-warning.md)).
 - When HTTPS succeeds, report a `TLS` finding with the negotiated TLS version,
   leaf key type and size, issuer, and HTTP protocol (for example `h2`), and a
@@ -144,23 +145,39 @@ redirected output (see [ADR 0009](adr/0009-terminal-progress-spinner.md)).
 Illustrative output only; these are not live results:
 
 ```text
-www.example.com                         FAIL
+Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED
+Findings: PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing
+
+www.example.com                        ⛔ ACTION REQUIRED
   Public IPs    192.0.2.10
   Origin IP     UNKNOWN
   HTTPS         PASS - certificate valid
   HTTP redirect PASS - redirects to HTTPS
   HSTS          FAIL - header missing
 
-www.example.org                         PASS
+www.example.net                        ⚠️ INVESTIGATE
+  Public IPs    203.0.113.30
+  Origin IP     UNKNOWN
+  HTTPS         WARN - certificate valid; renew within 14 days
+  HTTP redirect PASS - redirects to HTTPS
+  HSTS          PASS - max-age=31536000
+
+www.example.org                        ✅ ALL CHECKS PASSING
   Public IPs    198.51.100.20
   Origin IP     UNKNOWN
   HTTPS         PASS - certificate valid
   HTTP redirect PASS - redirects to HTTPS
   HSTS          PASS - max-age=31536000
 
-Finished: 2 sites - 1 passed - 1 failed
+Finished: 3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔
 ```
 
+- Each site header shows an overall traffic light, separate from finding
+  statuses (see [ADR 0010](adr/0010-overall-status-traffic-light.md)):
+  ✅ `ALL CHECKS PASSING` when every finding is `PASS`; ⚠️ `INVESTIGATE`
+  when any finding is `NOTICE` or `WARN` and none is `FAIL` or `ERROR`;
+  ⛔ `ACTION REQUIRED` when any finding is `FAIL` or `ERROR`, or the site
+  produced no findings.
 - Use explicit labels such as `PASS`, `FAIL`, `ERROR`, and `UNKNOWN`; do not rely
   on colour alone.
 - Distinguish an observed policy failure from a check that could not execute.
@@ -175,11 +192,13 @@ persistent interactive UI.
 
 ### Exit behaviour
 
-- `0`: the run completed and all required checks passed.
-- `1`: one or more required site checks failed or could not be completed.
+- `0`: the run completed and every site is ✅ or ⚠️ (`NOTICE` and `WARN`
+  findings are advisory).
+- `1`: one or more sites are ⛔ (a required check failed or could not be
+  completed).
 - `2`: invalid invocation or a run-level execution failure.
 
-An unknown optional origin address does not affect the exit code. One site's
+An unconfigured optional origin address does not affect the exit code. One site's
 failure must not stop checks for the remaining sites.
 
 A completed run can contain failed checks or errors. Completion means all
@@ -234,7 +253,8 @@ rather than depending on a live public site for automated correctness tests.
 
 Cover:
 
-- Multiple public addresses, DNS errors, and an unknown origin.
+- Multiple public addresses, DNS errors, and an origin line shown only when
+  configured.
 - Valid, missing, malformed, and disabled HSTS policies.
 - Redirect success, missing redirects, loops, downgrades, and cross-host policy
   attribution.
