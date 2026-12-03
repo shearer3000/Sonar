@@ -31,9 +31,10 @@ Run these commands from the repository root with Go installed.
 
 ## Legend
 
-Sites: ✅ **ALL CHECKS PASSING** &nbsp;&nbsp; ⚠️ **INVESTIGATE** potential investigation needed &nbsp;&nbsp; ⛔ **ACTION REQUIRED**
+printed at the top of terminal output; redirected output stays plain,
+or set `NO_COLOR=1` to disable colour
+
+Domain: ✅ **ALL CHECKS PASSING** &nbsp;&nbsp; ⚠️ **INVESTIGATE** potential investigation needed &nbsp;&nbsp; ⛔ **ACTION REQUIRED**
 
 Findings: 🟢 **PASS** ok &nbsp;&nbsp; 🟡 **NOTICE** advisory &nbsp;&nbsp; 🟠 **WARN** warning &nbsp;&nbsp; 🟠 **FAIL** policy failed &nbsp;&nbsp; 🔴 **ERROR** error or missing
 
-Legend (printed at the top of terminal output; redirected output stays plain,
-or set `NO_COLOR=1` to disable colour):
