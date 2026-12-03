@@ -38,3 +38,29 @@ Domain: ✅ **ALL CHECKS PASSING** &nbsp;&nbsp; ⚠️ **INVESTIGATE** potential
 
 Findings: 🟢 **PASS** ok &nbsp;&nbsp; 🟡 **NOTICE** advisory &nbsp;&nbsp; 🟠 **WARN** warning &nbsp;&nbsp; 🔴 **ERROR** failed or unavailable
 
+## Findings
+
+Checklist comprises of the following:
+```
+DNS Authority
+Domain expiry
+Public IPs
+Response time
+HTTP redirect
+HTTPS
+TLS
+Legacy TLS
+HTTP version
+HSTS
+CSP
+X-Frame-Options
+X-XSS-Protection
+X-Content-Type-Options
+Referrer-Policy
+Permissions-Policy
+X-Powered-By
+SPF
+DMARC
+Apex/www
+Origin IP (only when specified)
+```

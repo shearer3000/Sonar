@@ -160,24 +160,24 @@ Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED
 Findings: PASS ok  NOTICE advisory  WARN warning  ERROR failed or unavailable
 
 www.example.com                        ⛔ ACTION REQUIRED
-  Public IPs    192.0.2.10
-  Origin IP     UNKNOWN
-  HTTPS         PASS - certificate valid
+  DNS Authority UNKNOWN
+  Public IPs    PASS - 192.0.2.10
   HTTP redirect PASS - redirects to HTTPS
+  HTTPS         PASS - certificate valid
   HSTS          ERROR - header missing
 
 www.example.net                        ⚠️ INVESTIGATE
-  Public IPs    203.0.113.30
-  Origin IP     UNKNOWN
-  HTTPS         WARN - certificate valid; renew within 14 days
+  DNS Authority UNKNOWN
+  Public IPs    PASS - 203.0.113.30
   HTTP redirect PASS - redirects to HTTPS
+  HTTPS         WARN - certificate valid; renew within 14 days
   HSTS          PASS - max-age=31536000
 
 www.example.org                        ✅ ALL CHECKS PASSING
-  Public IPs    198.51.100.20
-  Origin IP     UNKNOWN
-  HTTPS         PASS - certificate valid
+  DNS Authority UNKNOWN
+  Public IPs    PASS - 198.51.100.20
   HTTP redirect PASS - redirects to HTTPS
+  HTTPS         PASS - certificate valid
   HSTS          PASS - max-age=31536000
 
 Finished: 3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔
@@ -195,7 +195,9 @@ Finished: 3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔
   [ADR 0013](adr/0013-remove-fail-status.md)). `ERROR` covers both an observed
   policy failure and a check that could not execute; the finding detail
   distinguishes them. Both prevent a required check from passing.
-- Show actionable explanations beneath each site and a final run summary.
+- Show actionable explanations beneath each site in the order of the
+  [Findings checklist](../readme.md#findings). Omit the origin address when
+  not configured. Show a final run summary.
 - Avoid prompts in the default mode so it also works under a scheduler.
 - Keep operational diagnostics separate from report output, using stderr where
   appropriate.

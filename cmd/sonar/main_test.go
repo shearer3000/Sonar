@@ -129,7 +129,7 @@ func TestPrintResultColors(t *testing.T) {
 	}
 }
 
-func TestPrintResultAlignsLongLabels(t *testing.T) {
+func TestPrintResultOrderAndAlignment(t *testing.T) {
 	result := healthcheck.Result{
 		Target: healthcheck.Target{Host: "example.com", OriginIP: "192.0.2.9"},
 		Findings: []healthcheck.Finding{
@@ -141,14 +141,54 @@ func TestPrintResultAlignsLongLabels(t *testing.T) {
 	if err := printResult(&out, result, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{
-		"  Origin IP              192.0.2.9 (configured)\n",
-		"  HSTS                   PASS - max-age=31536000\n",
-		"  X-Content-Type-Options PASS - nosniff\n",
-	} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("output missing aligned line %q:\n%s", want, out.String())
-		}
+	_, lines, _ := strings.Cut(out.String(), "\n")
+	want := "  DNS Authority          UNKNOWN\n" +
+		"  HSTS                   PASS - max-age=31536000\n" +
+		"  X-Content-Type-Options PASS - nosniff\n" +
+		"  Origin IP              192.0.2.9 (configured)\n\n"
+	if lines != want {
+		t.Errorf("report body = %q; want %q", lines, want)
+	}
+}
+
+func TestPrintResultChecklistOrder(t *testing.T) {
+	want := []string{
+		"Domain expiry", "Public IPs", "Response time", "HTTP redirect", "HTTPS",
+		"TLS", "Legacy TLS", "HTTP version", "HSTS", "CSP", "X-Frame-Options",
+		"X-XSS-Protection", "X-Content-Type-Options", "Referrer-Policy",
+		"Permissions-Policy", "X-Powered-By", "SPF", "DMARC", "Apex/www",
+	}
+	findings := []healthcheck.Finding{{Name: "Unlisted B", Status: healthcheck.Pass}}
+	for _, name := range slices.Backward(want) {
+		findings = append(findings, healthcheck.Finding{Name: name, Status: healthcheck.Pass})
+	}
+	findings = append(findings, healthcheck.Finding{Name: "Unlisted A", Status: healthcheck.Pass})
+	want = append(want, "Unlisted B", "Unlisted A")
+	original := slices.Clone(findings)
+	result := healthcheck.Result{
+		Target:   healthcheck.Target{Host: "example.com", OriginIP: "192.0.2.9"},
+		Findings: findings,
+	}
+	var out bytes.Buffer
+	if err := printResult(&out, result, false); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != len(want)+3 ||
+		!strings.HasPrefix(lines[1], "  DNS Authority ") ||
+		!strings.HasPrefix(lines[len(lines)-1], "  Origin IP ") {
+		t.Fatalf("unexpected report layout:\n%s", &out)
+	}
+	var got []string
+	for _, line := range lines[2 : len(lines)-1] {
+		label, _, _ := strings.Cut(line, " PASS - ")
+		got = append(got, strings.TrimSpace(label))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("finding order = %q; want %q", got, want)
+	}
+	if !slices.Equal(findings, original) {
+		t.Error("rendering changed the input order")
 	}
 }
 

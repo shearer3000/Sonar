@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,6 +128,22 @@ func printLegend(out io.Writer, color bool) error {
 	return err
 }
 
+var findingRanks = func() map[string]int {
+	// Match the README checklist; DNS Authority and Origin IP are rendered separately.
+	names := []string{
+		"Domain expiry", "Public IPs", "Response time", "HTTP redirect", "HTTPS",
+		"TLS", "Legacy TLS", "HTTP version", "HSTS", "CSP", "X-Frame-Options",
+		"X-XSS-Protection", "X-Content-Type-Options", "Referrer-Policy",
+		"Permissions-Policy", "X-Powered-By", "SPF", "DMARC", "Apex/www",
+	}
+	ranks := make(map[string]int, len(names))
+	for i, name := range names {
+		// Unlisted findings have rank zero and follow the checklist.
+		ranks[name] = i - len(names)
+	}
+	return ranks
+}()
+
 func printResult(out io.Writer, result healthcheck.Result, color bool) error {
 	var text strings.Builder
 	fmt.Fprintf(&text, "%-38s %s\n", result.Target.Host, formatOverall(result.Overall(), color))
@@ -135,12 +153,16 @@ func printResult(out io.Writer, result healthcheck.Result, color bool) error {
 			labelWidth = len(finding.Name)
 		}
 	}
+	fmt.Fprintf(&text, "  %-*s %s\n", labelWidth, "DNS Authority", formatDNSAuthority(result.DNSAuthority))
+	findings := slices.Clone(result.Findings)
+	slices.SortStableFunc(findings, func(a, b healthcheck.Finding) int {
+		return cmp.Compare(findingRanks[a.Name], findingRanks[b.Name])
+	})
+	for _, finding := range findings {
+		fmt.Fprintf(&text, "  %-*s %s - %s\n", labelWidth, finding.Name, formatStatus(finding.Status, color), finding.Detail)
+	}
 	if result.Target.OriginIP != "" {
 		fmt.Fprintf(&text, "  %-*s %s (configured)\n", labelWidth, "Origin IP", result.Target.OriginIP)
-	}
-	fmt.Fprintf(&text, "  %-*s %s\n", labelWidth, "DNS Authority", formatDNSAuthority(result.DNSAuthority))
-	for _, finding := range result.Findings {
-		fmt.Fprintf(&text, "  %-*s %s - %s\n", labelWidth, finding.Name, formatStatus(finding.Status, color), finding.Detail)
 	}
 	_, err := fmt.Fprintln(out, text.String())
 	return err
