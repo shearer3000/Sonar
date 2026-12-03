@@ -13,3 +13,4 @@
 | 0009 | [Single-cell terminal progress spinner](0009-terminal-progress-spinner.md) | 🟢 accepted |
 | 0010 | [Overall site status traffic light](0010-overall-status-traffic-light.md) | 🟢 accepted |
 | 0011 | [Show origin IP only when configured](0011-hide-unknown-origin-ip.md) | 🟢 accepted |
+| 0012 | [Security header findings use PASS or NOTICE, except missing or disabled HSTS](0012-security-header-pass-notice-status.md) | 🟡 proposed |
