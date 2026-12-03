@@ -2,7 +2,7 @@
 
 Date: 2026-12-01
 
-Status: Accepted (origin display partly superseded by [ADR 0011](0011-hide-unknown-origin-ip.md))
+Status: Accepted (origin display partly superseded by [ADR 0011](0011-hide-unknown-origin-ip.md); HSTS failure rule narrowed by [ADR 0012](0012-security-header-pass-notice-status.md))
 
 ## Context
 

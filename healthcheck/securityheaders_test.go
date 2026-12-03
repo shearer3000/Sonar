@@ -16,16 +16,16 @@ func TestHSTS(t *testing.T) {
 		{"quoted and mixed case above threshold", []string{`MAX-AGE="31536000"; IncludeSubDomains`}, Pass},
 		{"quoted extension above threshold", []string{`max-age=63072000; report="a;b"`}, Pass},
 		{"large duration", []string{"max-age=999999999999999999999999"}, Pass},
-		{"short duration warns", []string{"max-age=60"}, Warn},
-		{"just below 1 year warns", []string{"max-age=31535999"}, Warn},
+		{"short duration", []string{"max-age=60"}, Notice},
+		{"just below 1 year", []string{"max-age=31535999"}, Notice},
 		{"disabled", []string{"max-age=000"}, Error},
-		{"negative", []string{"max-age=-1"}, Error},
-		{"non-numeric", []string{"max-age=1day"}, Error},
-		{"missing duration", []string{"includeSubDomains"}, Error},
-		{"duplicate", []string{"max-age=31536000; MAX-AGE=31536000"}, Error},
-		{"multiple headers", []string{"max-age=31536000", "max-age=31536000"}, Error},
-		{"valued flag", []string{"max-age=31536000; includeSubDomains=true"}, Error},
-		{"broken quote", []string{`max-age="31536000`}, Error},
+		{"negative", []string{"max-age=-1"}, Notice},
+		{"non-numeric", []string{"max-age=1day"}, Notice},
+		{"missing duration", []string{"includeSubDomains"}, Notice},
+		{"duplicate", []string{"max-age=31536000; MAX-AGE=31536000"}, Notice},
+		{"multiple headers", []string{"max-age=31536000", "max-age=31536000"}, Notice},
+		{"valued flag", []string{"max-age=31536000; includeSubDomains=true"}, Notice},
+		{"broken quote", []string{`max-age="31536000`}, Notice},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -43,11 +43,11 @@ func TestCSP(t *testing.T) {
 		reportOnly []string
 		want       Status
 	}{
-		{"missing", nil, nil, Error},
-		{"empty", []string{""}, nil, Error},
-		{"whitespace", []string{" \t "}, nil, Error},
-		{"report-only present", nil, []string{"default-src 'self'"}, Warn},
-		{"report-only empty", nil, []string{"  "}, Error},
+		{"missing", nil, nil, Notice},
+		{"empty", []string{""}, nil, Notice},
+		{"whitespace", []string{" \t "}, nil, Notice},
+		{"report-only present", nil, []string{"default-src 'self'"}, Notice},
+		{"report-only empty", nil, []string{"  "}, Notice},
 		{"enforced present", []string{"default-src 'self'"}, nil, Pass},
 		{"enforced takes precedence over report-only", []string{"default-src 'self'"}, []string{"default-src 'none'"}, Pass},
 		{"multiple headers", []string{"", "default-src 'self'"}, nil, Pass},
@@ -67,13 +67,13 @@ func TestXFrameOptions(t *testing.T) {
 		values []string
 		want   Status
 	}{
-		{"missing", nil, Error},
-		{"empty", []string{"   "}, Error},
+		{"missing", nil, Notice},
+		{"empty", []string{"   "}, Notice},
 		{"SAMEORIGIN", []string{"SAMEORIGIN"}, Pass},
 		{"DENY lowercase", []string{"deny"}, Pass},
-		{"ALLOW-FROM warns", []string{"ALLOW-FROM https://example.com"}, Warn},
-		{"invalid value warns", []string{"ALLOWALL"}, Warn},
-		{"multiple headers warn", []string{"SAMEORIGIN", "DENY"}, Warn},
+		{"ALLOW-FROM", []string{"ALLOW-FROM https://example.com"}, Notice},
+		{"invalid value", []string{"ALLOWALL"}, Notice},
+		{"multiple headers", []string{"SAMEORIGIN", "DENY"}, Notice},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,14 +90,14 @@ func TestXXSSProtection(t *testing.T) {
 		values []string
 		want   Status
 	}{
-		{"missing", nil, Error},
-		{"empty", []string{""}, Error},
+		{"missing", nil, Notice},
+		{"empty", []string{""}, Notice},
 		{"1; mode=block", []string{"1; mode=block"}, Pass},
 		{"mixed case and spacing", []string{"1;  MODE = BLOCK"}, Pass},
-		{"disabled 0 warns", []string{"0"}, Warn},
-		{"1 without mode=block warns", []string{"1"}, Warn},
-		{"report mode warns", []string{"1; report=https://example.com/report"}, Warn},
-		{"multiple headers warn", []string{"1; mode=block", "0"}, Warn},
+		{"disabled 0", []string{"0"}, Notice},
+		{"1 without mode=block", []string{"1"}, Notice},
+		{"report mode", []string{"1; report=https://example.com/report"}, Notice},
+		{"multiple headers", []string{"1; mode=block", "0"}, Notice},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -114,12 +114,12 @@ func TestXContentTypeOptions(t *testing.T) {
 		values []string
 		want   Status
 	}{
-		{"missing", nil, Error},
-		{"empty", []string{" "}, Error},
+		{"missing", nil, Notice},
+		{"empty", []string{" "}, Notice},
 		{"nosniff", []string{"nosniff"}, Pass},
 		{"NOSNIFF uppercase", []string{"NOSNIFF"}, Pass},
-		{"wrong value warns", []string{"sniff"}, Warn},
-		{"multiple headers warn", []string{"nosniff", "nosniff"}, Warn},
+		{"wrong value", []string{"sniff"}, Notice},
+		{"multiple headers", []string{"nosniff", "nosniff"}, Notice},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,17 +136,17 @@ func TestReferrerPolicy(t *testing.T) {
 		values []string
 		want   Status
 	}{
-		{"missing", nil, Error},
-		{"empty", []string{""}, Error},
+		{"missing", nil, Notice},
+		{"empty", []string{""}, Notice},
 		{"strict-origin", []string{"strict-origin"}, Pass},
 		{"strict-origin-when-cross-origin", []string{"strict-origin-when-cross-origin"}, Pass},
 		{"no-referrer", []string{"no-referrer"}, Pass},
 		{"same-origin", []string{"same-origin"}, Pass},
 		{"fallback list ending in strict policy", []string{"no-referrer-when-downgrade, strict-origin"}, Pass},
-		{"fallback list ending in weak policy", []string{"strict-origin, unsafe-url"}, Warn},
-		{"unsafe-url warns", []string{"unsafe-url"}, Warn},
-		{"origin warns", []string{"origin"}, Warn},
-		{"unrecognised warns", []string{"bogus-policy"}, Warn},
+		{"fallback list ending in weak policy", []string{"strict-origin, unsafe-url"}, Notice},
+		{"unsafe-url", []string{"unsafe-url"}, Notice},
+		{"origin", []string{"origin"}, Notice},
+		{"unrecognised", []string{"bogus-policy"}, Notice},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -164,15 +164,15 @@ func TestPermissionsPolicy(t *testing.T) {
 		featurePolicy []string
 		want          Status
 	}{
-		{"missing", nil, nil, Error},
-		{"empty", []string{" "}, nil, Error},
-		{"deprecated Feature-Policy warns", nil, []string{"sync-xhr 'self'"}, Warn},
+		{"missing", nil, nil, Notice},
+		{"empty", []string{" "}, nil, Notice},
+		{"deprecated Feature-Policy", nil, []string{"sync-xhr 'self'"}, Notice},
 		{"sync-xhr=(self)", []string{"sync-xhr=(self)"}, nil, Pass},
 		{"multiple restrictive directives", []string{`geolocation=(), camera=(self "https://example.com")`}, nil, Pass},
-		{"wildcard bare warns", []string{"geolocation=*"}, nil, Warn},
-		{"wildcard in list warns", []string{"geolocation=(*)"}, nil, Warn},
-		{"malformed missing equals warns", []string{"geolocation"}, nil, Warn},
-		{"unclosed paren warns", []string{"sync-xhr=(self"}, nil, Warn},
+		{"wildcard bare", []string{"geolocation=*"}, nil, Notice},
+		{"wildcard in list", []string{"geolocation=(*)"}, nil, Notice},
+		{"malformed missing equals", []string{"geolocation"}, nil, Notice},
+		{"unclosed paren", []string{"sync-xhr=(self"}, nil, Notice},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -191,8 +191,8 @@ func TestXPoweredBy(t *testing.T) {
 	}{
 		{"absent passes", nil, Pass},
 		{"empty passes", []string{"  "}, Pass},
-		{"present warns", []string{"ASP.NET"}, Warn},
-		{"multiple values warn", []string{"ASP.NET", "Express"}, Warn},
+		{"present", []string{"ASP.NET"}, Notice},
+		{"multiple values", []string{"ASP.NET", "Express"}, Notice},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

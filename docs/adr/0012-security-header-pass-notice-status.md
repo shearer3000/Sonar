@@ -2,7 +2,7 @@
 
 Date: 2026-12-04
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -101,7 +101,6 @@ When the HTTPS request fails, every header above is `ERROR` (red) with detail
 - This supersedes the security header status and colour rules in
   [ADR 0002](0002-csp-check.md) and ADR 0004, and the security header part of
   the `WARN` consequences in ADR 0010.
-- On acceptance, update `healthcheck/securityheaders.go` (leaving
-  `securityHeaderErrors` unchanged), its tests, the CLI tests, and the HSTS
-  and security header sections and report example in
-  [design.md](../design.md).
+- `healthcheck/securityheaders.go` and its tests implement these rules;
+  `securityHeaderErrors` is unchanged. The HSTS and security header sections
+  of [design.md](../design.md) are updated to match.

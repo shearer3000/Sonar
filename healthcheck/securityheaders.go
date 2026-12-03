@@ -44,11 +44,10 @@ func securityHeaderErrors(err error) []Finding {
 }
 
 func checkHSTS(values []string) Finding {
-	finding := Finding{Name: "HSTS", Status: Error}
 	if len(values) == 0 {
-		finding.Detail = "header missing"
-		return finding
+		return Finding{Name: "HSTS", Status: Error, Detail: "header missing"}
 	}
+	finding := Finding{Name: "HSTS", Status: Notice}
 	if len(values) != 1 {
 		finding.Detail = "multiple HSTS headers"
 		return finding
@@ -92,12 +91,12 @@ func checkHSTS(values []string) Finding {
 		return finding
 	}
 	if strings.Trim(maxAge, "0") == "" {
+		finding.Status = Error
 		finding.Detail += " (HSTS disabled)"
 		return finding
 	}
 	seconds, err := strconv.ParseUint(maxAge, 10, 64)
 	if err == nil && seconds < minHSTSMaxAge {
-		finding.Status = Warn
 		finding.Detail += fmt.Sprintf(" (max-age below %d)", minHSTSMaxAge)
 		return finding
 	}
@@ -113,42 +112,42 @@ func checkCSP(enforced, reportOnly []string) Finding {
 	}
 	for _, value := range reportOnly {
 		if strings.TrimSpace(value) != "" {
-			return Finding{Name: "CSP", Status: Warn, Detail: "report-only header present"}
+			return Finding{Name: "CSP", Status: Notice, Detail: "report-only header present"}
 		}
 	}
-	return Finding{Name: "CSP", Status: Error, Detail: "header missing"}
+	return Finding{Name: "CSP", Status: Notice, Detail: "header missing"}
 }
 
 func checkXFrameOptions(values []string) Finding {
 	nonEmpty := trimNonEmpty(values)
 	if len(nonEmpty) == 0 {
-		return Finding{Name: "X-Frame-Options", Status: Error, Detail: "header missing"}
+		return Finding{Name: "X-Frame-Options", Status: Notice, Detail: "header missing"}
 	}
 	if len(nonEmpty) > 1 {
-		return Finding{Name: "X-Frame-Options", Status: Warn, Detail: strings.Join(nonEmpty, ", ") + " (multiple headers)"}
+		return Finding{Name: "X-Frame-Options", Status: Notice, Detail: strings.Join(nonEmpty, ", ") + " (multiple headers)"}
 	}
 	value := nonEmpty[0]
 	switch strings.ToUpper(value) {
 	case "DENY", "SAMEORIGIN":
 		return Finding{Name: "X-Frame-Options", Status: Pass, Detail: value}
 	default:
-		return Finding{Name: "X-Frame-Options", Status: Warn, Detail: value + " (expected DENY or SAMEORIGIN)"}
+		return Finding{Name: "X-Frame-Options", Status: Notice, Detail: value + " (expected DENY or SAMEORIGIN)"}
 	}
 }
 
 func checkXXSSProtection(values []string) Finding {
 	nonEmpty := trimNonEmpty(values)
 	if len(nonEmpty) == 0 {
-		return Finding{Name: "X-XSS-Protection", Status: Error, Detail: "header missing"}
+		return Finding{Name: "X-XSS-Protection", Status: Notice, Detail: "header missing"}
 	}
 	if len(nonEmpty) > 1 {
-		return Finding{Name: "X-XSS-Protection", Status: Warn, Detail: strings.Join(nonEmpty, ", ") + " (multiple headers)"}
+		return Finding{Name: "X-XSS-Protection", Status: Notice, Detail: strings.Join(nonEmpty, ", ") + " (multiple headers)"}
 	}
 	value := nonEmpty[0]
 	if isXSSProtectionBlock(value) {
 		return Finding{Name: "X-XSS-Protection", Status: Pass, Detail: value}
 	}
-	return Finding{Name: "X-XSS-Protection", Status: Warn, Detail: value + " (expected 1; mode=block)"}
+	return Finding{Name: "X-XSS-Protection", Status: Notice, Detail: value + " (expected 1; mode=block)"}
 }
 
 func isXSSProtectionBlock(value string) bool {
@@ -169,16 +168,16 @@ func isXSSProtectionBlock(value string) bool {
 func checkXContentTypeOptions(values []string) Finding {
 	nonEmpty := trimNonEmpty(values)
 	if len(nonEmpty) == 0 {
-		return Finding{Name: "X-Content-Type-Options", Status: Error, Detail: "header missing"}
+		return Finding{Name: "X-Content-Type-Options", Status: Notice, Detail: "header missing"}
 	}
 	if len(nonEmpty) > 1 {
-		return Finding{Name: "X-Content-Type-Options", Status: Warn, Detail: strings.Join(nonEmpty, ", ") + " (multiple headers)"}
+		return Finding{Name: "X-Content-Type-Options", Status: Notice, Detail: strings.Join(nonEmpty, ", ") + " (multiple headers)"}
 	}
 	value := nonEmpty[0]
 	if strings.EqualFold(value, "nosniff") {
 		return Finding{Name: "X-Content-Type-Options", Status: Pass, Detail: value}
 	}
-	return Finding{Name: "X-Content-Type-Options", Status: Warn, Detail: value + " (expected nosniff)"}
+	return Finding{Name: "X-Content-Type-Options", Status: Notice, Detail: value + " (expected nosniff)"}
 }
 
 var (
@@ -199,7 +198,7 @@ var (
 func checkReferrerPolicy(values []string) Finding {
 	nonEmpty := trimNonEmpty(values)
 	if len(nonEmpty) == 0 {
-		return Finding{Name: "Referrer-Policy", Status: Error, Detail: "header missing"}
+		return Finding{Name: "Referrer-Policy", Status: Notice, Detail: "header missing"}
 	}
 	raw := strings.Join(nonEmpty, ", ")
 	effective := ""
@@ -212,26 +211,26 @@ func checkReferrerPolicy(values []string) Finding {
 		}
 	}
 	if effective == "" {
-		return Finding{Name: "Referrer-Policy", Status: Warn, Detail: raw + " (unrecognised policy)"}
+		return Finding{Name: "Referrer-Policy", Status: Notice, Detail: raw + " (unrecognised policy)"}
 	}
 	if safeReferrerPolicies[effective] {
 		return Finding{Name: "Referrer-Policy", Status: Pass, Detail: raw}
 	}
-	return Finding{Name: "Referrer-Policy", Status: Warn, Detail: raw + " (weak policy)"}
+	return Finding{Name: "Referrer-Policy", Status: Notice, Detail: raw + " (weak policy)"}
 }
 
 func checkPermissionsPolicy(values, featurePolicy []string) Finding {
 	nonEmpty := trimNonEmpty(values)
 	if len(nonEmpty) == 0 {
 		if len(trimNonEmpty(featurePolicy)) > 0 {
-			return Finding{Name: "Permissions-Policy", Status: Warn, Detail: "deprecated Feature-Policy header present"}
+			return Finding{Name: "Permissions-Policy", Status: Notice, Detail: "deprecated Feature-Policy header present"}
 		}
-		return Finding{Name: "Permissions-Policy", Status: Error, Detail: "header missing"}
+		return Finding{Name: "Permissions-Policy", Status: Notice, Detail: "header missing"}
 	}
 	raw := strings.Join(nonEmpty, ", ")
 	directives, ok := splitPermissionsDirectives(raw)
 	if !ok || len(directives) == 0 {
-		return Finding{Name: "Permissions-Policy", Status: Warn, Detail: raw + " (malformed directive)"}
+		return Finding{Name: "Permissions-Policy", Status: Notice, Detail: raw + " (malformed directive)"}
 	}
 	hasWildcard := false
 	for _, directive := range directives {
@@ -239,7 +238,7 @@ func checkPermissionsPolicy(values, featurePolicy []string) Finding {
 		key = strings.TrimSpace(key)
 		val = strings.TrimSpace(val)
 		if !hasEq || !isValidFeatureKey(key) || val == "" {
-			return Finding{Name: "Permissions-Policy", Status: Warn, Detail: raw + " (malformed directive)"}
+			return Finding{Name: "Permissions-Policy", Status: Notice, Detail: raw + " (malformed directive)"}
 		}
 		if val == "*" {
 			hasWildcard = true
@@ -254,10 +253,10 @@ func checkPermissionsPolicy(values, featurePolicy []string) Finding {
 			}
 			continue
 		}
-		return Finding{Name: "Permissions-Policy", Status: Warn, Detail: raw + " (malformed directive)"}
+		return Finding{Name: "Permissions-Policy", Status: Notice, Detail: raw + " (malformed directive)"}
 	}
 	if hasWildcard {
-		return Finding{Name: "Permissions-Policy", Status: Warn, Detail: raw + " (permissive wildcard)"}
+		return Finding{Name: "Permissions-Policy", Status: Notice, Detail: raw + " (permissive wildcard)"}
 	}
 	return Finding{Name: "Permissions-Policy", Status: Pass, Detail: raw}
 }
@@ -326,7 +325,7 @@ func checkXPoweredBy(values []string) Finding {
 	if len(nonEmpty) == 0 {
 		return Finding{Name: "X-Powered-By", Status: Pass, Detail: "header absent"}
 	}
-	return Finding{Name: "X-Powered-By", Status: Warn, Detail: strings.Join(nonEmpty, ", ") + " (should be removed)"}
+	return Finding{Name: "X-Powered-By", Status: Notice, Detail: strings.Join(nonEmpty, ", ") + " (should be removed)"}
 }
 
 func trimNonEmpty(values []string) []string {

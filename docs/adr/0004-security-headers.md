@@ -2,7 +2,7 @@
 
 Date: 2026-12-02
 
-Status: Accepted
+Status: Accepted (header statuses superseded by [ADR 0012](0012-security-header-pass-notice-status.md))
 
 ## Context
 

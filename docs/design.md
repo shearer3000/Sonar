@@ -59,9 +59,11 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
 - When the handshake fails because the server does not support TLS 1.2 or
   newer, explain this in the HTTPS `ERROR` detail. Never lower the client's
   minimum TLS version.
-- Pass the HSTS check when the target's HTTPS response contains a valid
-  `Strict-Transport-Security` policy with `max-age > 0`.
-- Treat a missing, invalid, or disabled policy (`max-age=0`) as a failed check.
+- Pass the HSTS check when the target's HTTPS response contains a single valid
+  `Strict-Transport-Security` policy with `max-age >= 31536000`.
+- Report a missing header or a disabled policy (`max-age=0`) as `ERROR`. Report
+  a short `max-age`, multiple headers, or a malformed policy as `NOTICE` (see
+  [ADR 0012](adr/0012-security-header-pass-notice-status.md)).
 - Display the policy duration and whether `includeSubDomains` and `preload`
   directives are present. These directives are not required for the initial
   passing policy.
@@ -77,15 +79,17 @@ membership in a browser preload list.
 ### Security headers
 
 Evaluated in `healthcheck/securityheaders.go` on the same non-redirected HTTPS
-response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md) and
-[ADR 0004](adr/0004-security-headers.md)):
+response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md),
+[ADR 0004](adr/0004-security-headers.md), and
+[ADR 0012](adr/0012-security-header-pass-notice-status.md)):
 
 - `PASS` (green): header meets the security baseline (present with a suitable
   value, or absent for `X-Powered-By`).
-- `WARN` (orange): header is present with an insufficient, weak, or deprecated
-  value (or `X-Powered-By` is present).
-- `ERROR` (red): required security header is missing, empty, disabled,
-  malformed, or HTTPS is unavailable.
+- `NOTICE` (yellow, advisory): header is missing, or present with an
+  insufficient, weak, deprecated, or malformed value (or `X-Powered-By` is
+  present). The detail says which.
+- `ERROR` (red): only when the HSTS header is missing or disabled
+  (`max-age=0`), or when HTTPS is unavailable so headers cannot be evaluated.
 - Covered headers: `Strict-Transport-Security` (`max-age >= 31536000`),
   `Content-Security-Policy` (with `Content-Security-Policy-Report-Only`
   warning), `X-Frame-Options` (`DENY` / `SAMEORIGIN`), `X-XSS-Protection`
@@ -153,7 +157,7 @@ www.example.com                        ⛔ ACTION REQUIRED
   Origin IP     UNKNOWN
   HTTPS         PASS - certificate valid
   HTTP redirect PASS - redirects to HTTPS
-  HSTS          FAIL - header missing
+  HSTS          ERROR - header missing
 
 www.example.net                        ⚠️ INVESTIGATE
   Public IPs    203.0.113.30
