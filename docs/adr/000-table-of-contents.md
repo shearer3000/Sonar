@@ -14,3 +14,4 @@
 | 0010 | [Overall site status traffic light](0010-overall-status-traffic-light.md) | 🟢 accepted |
 | 0011 | [Show origin IP only when configured](0011-hide-unknown-origin-ip.md) | 🟢 accepted |
 | 0012 | [Security header findings use PASS or NOTICE, except missing or disabled HSTS](0012-security-header-pass-notice-status.md) | 🟢 accepted |
+| 0013 | [Reduce finding statuses to PASS, NOTICE, WARN, and ERROR](0013-remove-fail-status.md) | 🟡 proposed |
