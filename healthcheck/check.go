@@ -79,7 +79,7 @@ func (r Result) Passed() bool {
 
 func Check(ctx context.Context, target Target) Result {
 	resolver := net.DefaultResolver
-	return check(ctx, target, resolver.LookupIPAddr, resolver.LookupNS, resolver.LookupTXT,
+	return check(ctx, target, resolver.LookupIPAddr, resolver.LookupNS, resolver.LookupTXT, resolver.LookupCNAME,
 		&http.Client{Timeout: 10 * time.Second}, defaultRDAPBaseURL, checkLegacyTLS)
 }
 
@@ -89,6 +89,7 @@ func check(
 	lookup func(context.Context, string) ([]net.IPAddr, error),
 	lookupNS func(context.Context, string) ([]*net.NS, error),
 	lookupTXT func(context.Context, string) ([]string, error),
+	lookupCNAME func(context.Context, string) (string, error),
 	client *http.Client,
 	rdapBaseURL string,
 	legacyProbe func(context.Context, string) Finding,
@@ -103,6 +104,13 @@ func check(
 	var diagnostics sync.WaitGroup
 	var legacy Finding
 	var zoneFindings []Finding
+	var cname string
+	var cnameLookup sync.WaitGroup
+	cnameLookup.Go(func() {
+		if targetCNAME, err := lookupCNAME(ctx, target.Host); err == nil {
+			cname = targetCNAME
+		}
+	})
 	diagnostics.Go(func() { legacy = legacyProbe(ctx, target.Host) })
 	diagnostics.Go(func() {
 		auth := lookupDNSAuthority(ctx, target.Host, lookupNS)
@@ -151,9 +159,11 @@ func check(
 			}
 			connection = append(connection, tlsFinding(response), httpVersionFinding(response))
 		}
-		connection = append(connection, responseTimeFinding(elapsed))
+		cnameLookup.Wait()
+		connection = append(connection, wafFinding(response.Header, cname), responseTimeFinding(elapsed))
 		securityHeaders = checkSecurityHeaders(response.Header)
 	}
+	cnameLookup.Wait()
 
 	result.Findings = append([]Finding{dns, https}, connection...)
 	redirect, _ := checkRedirect(ctx, &noRedirects, target.Host)

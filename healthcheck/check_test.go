@@ -125,8 +125,11 @@ func TestCheck(t *testing.T) {
 				}
 				return []*net.NS{{Host: "aria.ns.cloudflare.com."}}, nil
 			}
-			result := check(context.Background(), Target{Host: "example.test"}, lookup, lookupNS, missingTXT, client, "https://rdap.test", noLegacyTLS)
+			result := check(context.Background(), Target{Host: "example.test"}, lookup, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
 			additional := map[string]Status{"Domain expiry": Pass, "SPF": Notice, "DMARC": Notice, "Legacy TLS": Pass}
+			if !tt.untrusted {
+				additional[wafFindingName] = Notice
+			}
 			if tt.dnsError == "" {
 				additional["Apex/www"] = Notice
 			}
@@ -135,7 +138,7 @@ func TestCheck(t *testing.T) {
 			}
 			wantFindings := 6 + len(securityHeaderNames) + len(additional)
 			if tt.untrusted {
-				// TLS, HTTP version, and Response time are omitted when HTTPS fails.
+				// TLS, HTTP version, Passive Edge/WAF detection, and Response time are omitted when HTTPS fails.
 				wantFindings -= 3
 			}
 			if len(result.Findings) != wantFindings {
@@ -249,7 +252,7 @@ func TestCheckDeadline(t *testing.T) {
 		return []net.IPAddr{{IP: net.ParseIP("192.0.2.1")}}, nil
 	}, func(context.Context, string) ([]*net.NS, error) {
 		return nil, context.DeadlineExceeded
-	}, missingTXT, client, "https://rdap.test", func(ctx context.Context, _ string) Finding {
+	}, missingTXT, noCNAME, client, "https://rdap.test", func(ctx context.Context, _ string) Finding {
 		<-ctx.Done()
 		return checkError("Legacy TLS", ctx.Err())
 	})
@@ -267,6 +270,10 @@ func TestCheckDeadline(t *testing.T) {
 
 func missingTXT(context.Context, string) ([]string, error) {
 	return nil, &net.DNSError{IsNotFound: true}
+}
+
+func noCNAME(_ context.Context, host string) (string, error) {
+	return host + ".", nil
 }
 
 func noLegacyTLS(context.Context, string) Finding { return Finding{Name: "Legacy TLS", Status: Pass} }
@@ -381,7 +388,7 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 		lookupNS := func(context.Context, string) ([]*net.NS, error) {
 			return nil, errors.New("NS lookup failed")
 		}
-		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, missingTXT, client, "https://rdap.test", noLegacyTLS)
+		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
 		if !result.Passed() {
 			t.Fatalf("NS lookup error must not fail site: %+v", result)
 		}

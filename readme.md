@@ -46,6 +46,7 @@ DNS Authority
 Domain expiry
 Public IPs
 Response time
+Passive Edge/WAF detection
 HTTP redirect
 HTTPS
 TLS

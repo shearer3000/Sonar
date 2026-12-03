@@ -131,7 +131,7 @@ func printLegend(out io.Writer, color bool) error {
 var findingRanks = func() map[string]int {
 	// Match the README checklist; DNS Authority and Origin IP are rendered separately.
 	names := []string{
-		"Domain expiry", "Public IPs", "Response time", "HTTP redirect", "HTTPS",
+		"Domain expiry", "Public IPs", "Response time", "Passive Edge/WAF detection", "HTTP redirect", "HTTPS",
 		"TLS", "Legacy TLS", "HTTP version", "HSTS", "CSP", "X-Frame-Options",
 		"X-XSS-Protection", "X-Content-Type-Options", "Referrer-Policy",
 		"Permissions-Policy", "X-Powered-By", "SPF", "DMARC", "Apex/www",

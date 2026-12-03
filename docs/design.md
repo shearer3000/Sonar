@@ -61,6 +61,12 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
   `Alt-Svc` header advertises HTTP/3 (`h3`). This is what the server claims;
   Sonar does not connect over HTTP/3, and the advertisement never changes the
   status. Results describe the public edge (CDN or proxy), not the origin.
+- When HTTPS succeeds, report a `Passive Edge/WAF detection` finding (see
+  [ADR 0015](adr/0015-passive-waf-edge-detection.md)) from the same response
+  headers and a concurrent DNS `CNAME` lookup: `PASS` when a known edge/WAF
+  provider (Cloudflare, AWS CloudFront / WAF, or Azure Front Door /
+  Application Gateway) matches, noting that WAF enforcement is not verified;
+  `NOTICE` (advisory) when none is detected.
 - When the handshake fails because the server does not support TLS 1.2 or
   newer, explain this in the HTTPS `ERROR` detail. Never lower the client's
   minimum TLS version.

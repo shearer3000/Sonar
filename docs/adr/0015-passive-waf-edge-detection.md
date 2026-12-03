@@ -2,7 +2,7 @@
 
 Date: 2026-12-04
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -79,7 +79,7 @@ the failure.
    - Never return `WARN` or `ERROR`. Missing or unrecognised edge signals are
      advisory only and never cause exit code `1`.
 4. **Presentation and layout**
-   - Report `Passive Edge/WAF detection` right after `HTTP version` in the
+   - Report `Passive Edge/WAF detection` right after `Response time` in the
      per-site report, for example:
      - `Passive Edge/WAF detection  PASS - Cloudflare (via CF-Ray; WAF enforcement not verified)`
      - `Passive Edge/WAF detection  NOTICE - none detected (origin or unrecognised WAF/edge)`
