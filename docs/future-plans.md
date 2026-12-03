@@ -55,6 +55,12 @@ replacement.
   informational authoritative NS identification in
   [ADR 0003](adr/0003-dns-authority-lookup.md)).
 - CSP directive validation and other HTTP security headers.
+- Checking that an advertised HTTP/3 (`h3`) endpoint actually works (see
+  [ADR 0014](adr/0014-http-version-check.md)). Options include a QUIC
+  connection test using `golang.org/x/net/quic`, an HTTP/3 request using
+  `quic-go`, or a DNS `HTTPS` (type 65) record lookup. Each needs a new
+  dependency and UDP access. Outbound UDP 443 is often blocked, so a failure
+  should be advisory only.
 
 ## Configuration
 

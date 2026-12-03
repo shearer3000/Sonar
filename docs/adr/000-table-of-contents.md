@@ -15,3 +15,4 @@
 | 0011 | [Show origin IP only when configured](0011-hide-unknown-origin-ip.md) | 🟢 accepted |
 | 0012 | [Security header findings use PASS or NOTICE, except missing or disabled HSTS](0012-security-header-pass-notice-status.md) | 🟢 accepted |
 | 0013 | [Reduce finding statuses to PASS, NOTICE, WARN, and ERROR](0013-remove-fail-status.md) | 🟢 accepted |
+| 0014 | [HTTP protocol version check (HTTP/2 and HTTP/3)](0014-http-version-check.md) | 🟡 proposed |
