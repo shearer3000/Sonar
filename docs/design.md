@@ -51,11 +51,16 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
   (orange; advisory, marks the site ⚠️) at 14 days or less (see
   [ADR 0006](adr/0006-certificate-expiry-warning.md)).
 - When HTTPS succeeds, report a `TLS` finding with the negotiated TLS version,
-  leaf key type and size, issuer, and HTTP protocol (for example `h2`), and a
-  `Response time` finding (see
+  leaf key type and size, and issuer, and a `Response time` finding (see
   [ADR 0007](adr/0007-tls-connection-diagnostics.md)). TLS versions below 1.2,
   RSA keys under 2048 bits, and ECDSA curves weaker than P-256 are `WARN`. A
   response time over 3 seconds is `NOTICE`.
+- When HTTPS succeeds, report an `HTTP version` finding (see
+  [ADR 0014](adr/0014-http-version-check.md)): `PASS` when HTTP/2 (`h2`) is
+  negotiated, otherwise `NOTICE` (HTTP/1.1 only). Also show whether the
+  `Alt-Svc` header advertises HTTP/3 (`h3`). This is what the server claims;
+  Sonar does not connect over HTTP/3, and the advertisement never changes the
+  status. Results describe the public edge (CDN or proxy), not the origin.
 - When the handshake fails because the server does not support TLS 1.2 or
   newer, explain this in the HTTPS `ERROR` detail. Never lower the client's
   minimum TLS version.

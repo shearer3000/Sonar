@@ -133,10 +133,10 @@ func TestCheck(t *testing.T) {
 			if tt.dnsError != "" || tt.untrusted {
 				additional["Domain expiry"] = Notice
 			}
-			wantFindings := 5 + len(securityHeaderNames) + len(additional)
+			wantFindings := 6 + len(securityHeaderNames) + len(additional)
 			if tt.untrusted {
-				// TLS and Response time are omitted when HTTPS fails.
-				wantFindings -= 2
+				// TLS, HTTP version, and Response time are omitted when HTTPS fails.
+				wantFindings -= 3
 			}
 			if len(result.Findings) != wantFindings {
 				t.Fatalf("missing checks: %+v", result)
@@ -159,6 +159,9 @@ func TestCheck(t *testing.T) {
 				}
 				if finding.Name == "TLS" && !strings.Contains(finding.Detail, "TLS 1.3; RSA 2048; issuer ") {
 					t.Errorf("TLS detail missing version, key, or issuer: %q", finding.Detail)
+				}
+				if finding.Name == "HTTP version" && finding.Detail != "HTTP/2.0 (h2); h3 not advertised" {
+					t.Errorf("unexpected HTTP version detail: %q", finding.Detail)
 				}
 			}
 			if len(additional) != 0 {
@@ -277,6 +280,7 @@ func localClient(t *testing.T, handler http.Handler, untrusted bool) *http.Clien
 	plain := httptest.NewServer(handler)
 	secure := httptest.NewUnstartedServer(handler)
 	secure.Config.ErrorLog = log.New(io.Discard, "", 0)
+	secure.EnableHTTP2 = true
 	secure.StartTLS()
 	t.Cleanup(plain.Close)
 	t.Cleanup(secure.Close)

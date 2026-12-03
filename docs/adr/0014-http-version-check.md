@@ -66,28 +66,33 @@ finding, because the HTTPS `ERROR` already reports the failure.
 2. **HTTP/3 advertisement** from the `Alt-Svc` header values:
    - Split each value on commas, then read `protocol-id="[host]:port"` and the
      optional `ma=` (max-age) parameter.
-   - Report `h3 advertised` when an `h3` entry is present, including its port
-     when it is not 443 and its host when it is not the target. Example:
-     `HTTP/2.0 (h2); h3 advertised (:443, ma=86400)`.
-   - Show draft IDs such as `h3-29` as `h3 draft only`. These are obsolete,
-     and current browsers ignore them.
+   - Report `h3 advertised` for the first `h3` entry, in the server's
+     preference order. Always include the port. Include the host only when
+     it differs from the target. Add `ma=` when present. Examples:
+     `h3 advertised (:443, ma=86400)` and
+     `h3 advertised (alt.example.net:8443)`.
+   - Show draft IDs such as `h3-29` as `h3 draft only (h3-29)` when there is
+     no final `h3` entry. These are obsolete, and current browsers ignore
+     them.
    - Show `Alt-Svc: clear`, a missing header, or a header with no `h3` entry
      as `h3 not advertised`.
    - HTTP/3 is informational and never lowers the status. A missing `h3`
      entry does not cause `NOTICE`, because HTTP/3 is an optimisation and not
      a baseline requirement.
-   - If an `Alt-Svc` value cannot be parsed, show `Alt-Svc unparseable` in
-     the detail without changing the status. This follows the existing rule
-     of not failing sites over informational data.
+   - Ignore entries that cannot be parsed, for example a missing or invalid
+     port or a non-numeric `ma`. If no `h3` or draft entry remains, show
+     `Alt-Svc unparseable` in the detail without changing the status. This
+     follows the existing rule of not failing sites over informational data.
 3. **Presentation**
    - Report a new `HTTP version` finding right after `TLS`, for example:
      - `HTTP version  PASS - HTTP/2.0 (h2); h3 advertised (:443, ma=86400)`
      - `HTTP version  NOTICE - HTTP/1.1 only; HTTP/2 not negotiated; h3 not advertised`
    - Remove the protocol from the `TLS` finding detail so it is not shown
-     twice. The `TLS` finding keeps the TLS version, key, and issuer.
-   - Implement this in `healthcheck/tls.go`, next to the existing connection
-     diagnostics, or in a small `healthcheck/httpversion.go` if that file gets
-     too large.
+     twice. The `TLS` finding keeps the TLS version, key, and issuer. This
+     supersedes the protocol part of
+     [ADR 0007](0007-tls-connection-diagnostics.md).
+   - Implement this as `httpVersionFinding` in `healthcheck/tls.go`, next to
+     the existing connection diagnostics.
 4. **Out of scope**
    - Checking that HTTP/3 actually works, through a QUIC connection, an
      HTTP/3 request, or a DNS `HTTPS` record lookup. Each of these needs a new
@@ -114,11 +119,9 @@ finding, because the HTTPS `ERROR` already reports the failure.
   quietly fall back to HTTP/2. Sonar must not word `h3 advertised` as if
   HTTP/3 has been confirmed.
 - Tests:
-  - Build responses with set `Proto`, `NegotiatedProtocol`, and `Alt-Svc`
-    values, as the existing `tls_test.go` cases do. Cover `h3`, `h3-29` only,
-    a custom port or host, `clear`, multiple values, and a malformed value.
-  - Run an `httptest` TLS server with HTTP/2 turned off to check the HTTP/1.1
-    `NOTICE` case end to end.
-- If accepted, update the HTTPS section and the example output in
-  [design.md](../design.md), the `TLS` detail wording from ADR 0007, and the
-  findings description in `readme.md`.
+  - Use `httptest` TLS servers with HTTP/2 turned on and off and controlled
+    `Alt-Svc` headers. Cover the HTTP/1.1 `NOTICE` case, `h3`, `h3-29` only,
+    another port or host, `clear`, multiple values, and malformed values.
+  - Turn on HTTP/2 on the `TestCheck` server so healthy sites stay `PASS`.
+- Documentation: update the HTTPS section of [design.md](../design.md) and
+  the diagnostics summary in `readme.md`.

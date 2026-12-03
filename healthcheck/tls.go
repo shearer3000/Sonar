@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -83,12 +84,94 @@ func tlsFinding(response *http.Response) Finding {
 			parts = append(parts, "issuer "+issuer)
 		}
 	}
-	protocol := response.Proto
-	if state.NegotiatedProtocol != "" {
-		protocol += " (" + state.NegotiatedProtocol + ")"
-	}
-	finding.Detail = strings.Join(append(parts, protocol), "; ")
+	finding.Detail = strings.Join(parts, "; ")
 	return finding
+}
+
+func httpVersionFinding(response *http.Response) Finding {
+	finding := Finding{Name: "HTTP version", Status: Pass, Detail: response.Proto}
+	if response.TLS != nil && response.TLS.NegotiatedProtocol != "" {
+		finding.Detail += " (" + response.TLS.NegotiatedProtocol + ")"
+	}
+	if response.ProtoMajor != 2 {
+		finding.Status = Notice
+		finding.Detail = response.Proto + " only; HTTP/2 not negotiated"
+	}
+	target := ""
+	if response.Request != nil && response.Request.URL != nil {
+		target = response.Request.URL.Hostname()
+	}
+	finding.Detail += "; " + describeAltSvc(response.Header.Values("Alt-Svc"), target)
+	return finding
+}
+
+// describeAltSvc summarises the HTTP/3 advertisement in Alt-Svc header values
+// (RFC 7838). It reports only what the server claims; nothing is probed.
+func describeAltSvc(values []string, target string) string {
+	var drafts []string
+	malformed := false
+	for _, value := range values {
+		for _, entry := range strings.Split(value, ",") {
+			entry = strings.TrimSpace(entry)
+			if entry == "" || strings.EqualFold(entry, "clear") {
+				continue
+			}
+			protocol, host, port, maxAge, ok := parseAltSvcEntry(entry)
+			if !ok {
+				malformed = true
+				continue
+			}
+			switch {
+			case protocol == "h3":
+				details := []string{port}
+				if host != "" && !strings.EqualFold(host, target) {
+					details[0] = host + port
+				}
+				if maxAge != "" {
+					details = append(details, "ma="+maxAge)
+				}
+				return "h3 advertised (" + strings.Join(details, ", ") + ")"
+			case strings.HasPrefix(protocol, "h3-"):
+				drafts = append(drafts, protocol)
+			}
+		}
+	}
+	switch {
+	case len(drafts) > 0:
+		return "h3 draft only (" + strings.Join(drafts, ", ") + ")"
+	case malformed:
+		return "Alt-Svc unparseable"
+	default:
+		return "h3 not advertised"
+	}
+}
+
+func parseAltSvcEntry(entry string) (protocol, host, port, maxAge string, ok bool) {
+	params := strings.Split(entry, ";")
+	protocol, authority, found := strings.Cut(strings.TrimSpace(params[0]), "=")
+	if !found || protocol == "" {
+		return "", "", "", "", false
+	}
+	authority = strings.Trim(strings.TrimSpace(authority), `"`)
+	colon := strings.LastIndex(authority, ":")
+	if colon < 0 {
+		return "", "", "", "", false
+	}
+	host, port = authority[:colon], authority[colon:]
+	if n, err := strconv.Atoi(port[1:]); err != nil || n < 1 || n > 65535 {
+		return "", "", "", "", false
+	}
+	for _, param := range params[1:] {
+		name, value, _ := strings.Cut(strings.TrimSpace(param), "=")
+		if strings.EqualFold(name, "ma") {
+			value = strings.Trim(value, `"`)
+			if _, err := strconv.ParseUint(value, 10, 64); err != nil {
+				return "", "", "", "", false
+			}
+			maxAge = value
+		}
+	}
+	return protocol, strings.Trim(host, "[]"), port, maxAge, true
 }
 
 func describePublicKey(cert *x509.Certificate) (description string, weak bool) {

@@ -84,7 +84,7 @@ func TestTLSFinding(t *testing.T) {
 		want    Status
 		detail  string
 	}{
-		{"modern RSA", tls.VersionTLS13, rsaKey(2048), Pass, "TLS 1.3; RSA 2048; issuer Let's Encrypt E6; HTTP/2.0 (h2)"},
+		{"modern RSA", tls.VersionTLS13, rsaKey(2048), Pass, "TLS 1.3; RSA 2048; issuer Let's Encrypt E6"},
 		{"ECDSA P-256", tls.VersionTLS12, &ecdsa.PublicKey{Curve: elliptic.P256()}, Pass, "TLS 1.2; ECDSA P-256;"},
 		{"Ed25519", tls.VersionTLS13, ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)), Pass, "Ed25519"},
 		{"small RSA key", tls.VersionTLS13, rsaKey(1024), Warn, "RSA 1024 (weak key)"},
@@ -99,8 +99,51 @@ func TestTLSFinding(t *testing.T) {
 				PeerCertificates:   []*x509.Certificate{{PublicKey: tt.key, Issuer: issuer}},
 			}}
 			got := tlsFinding(response)
-			if got.Name != "TLS" || got.Status != tt.want || !strings.Contains(got.Detail, tt.detail) {
+			if got.Name != "TLS" || got.Status != tt.want || !strings.Contains(got.Detail, tt.detail) || strings.Contains(got.Detail, "HTTP/") {
 				t.Errorf("got %+v, want %s containing %q", got, tt.want, tt.detail)
+			}
+		})
+	}
+}
+
+func TestHTTPVersionFinding(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		http2  bool
+		altSvc []string
+		want   Status
+		detail string
+	}{
+		{"HTTP/2 without Alt-Svc", true, nil, Pass, "HTTP/2.0 (h2); h3 not advertised"},
+		{"HTTP/1.1 only", false, nil, Notice, "HTTP/1.1 only; HTTP/2 not negotiated; h3 not advertised"},
+		{"h3 advertised", true, []string{`h3=":443"; ma=86400, h3-29=":443"`}, Pass, "HTTP/2.0 (h2); h3 advertised (:443, ma=86400)"},
+		{"h3 on another host and port", true, []string{`h2="alt.example.net:8443"`, `h3="alt.example.net:8443"`}, Pass, "h3 advertised (alt.example.net:8443)"},
+		{"h3 on the target host", true, []string{`h3="127.0.0.1:443"`}, Pass, "h3 advertised (:443)"},
+		{"h3 does not hide HTTP/1.1", false, []string{`h3=":443"`}, Notice, "HTTP/1.1 only; HTTP/2 not negotiated; h3 advertised (:443)"},
+		{"draft only", true, []string{`h3-29=":443"; ma=3600`}, Pass, "h3 draft only (h3-29)"},
+		{"clear", true, []string{"clear"}, Pass, "h3 not advertised"},
+		{"malformed", true, []string{`h3=":notaport"`}, Pass, "Alt-Svc unparseable"},
+		{"malformed max-age", true, []string{`h3=":443"; ma=soon`}, Pass, "Alt-Svc unparseable"},
+		{"malformed entry beside h3", true, []string{`bogus, h3=":443"`}, Pass, "h3 advertised (:443)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for _, value := range tt.altSvc {
+					w.Header().Add("Alt-Svc", value)
+				}
+			}))
+			server.Config.ErrorLog = log.New(io.Discard, "", 0)
+			server.EnableHTTP2 = tt.http2
+			server.StartTLS()
+			t.Cleanup(server.Close)
+			response, err := server.Client().Get(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response.Body.Close()
+			got := httpVersionFinding(response)
+			if got.Name != "HTTP version" || got.Status != tt.want || !strings.HasSuffix(got.Detail, tt.detail) {
+				t.Errorf("got %+v, want %s ending %q", got, tt.want, tt.detail)
 			}
 		})
 	}

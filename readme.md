@@ -9,8 +9,8 @@
         ███▀
 ```
 
-Internal Go website diagnostics: public IPs, verified HTTPS, TLS details, HSTS,
-CSP, and HTTP-to-HTTPS redirects.
+Internal Go website diagnostics: public IPs, verified HTTPS, TLS details, HTTP
+version (HTTP/2 and advertised HTTP/3), HSTS, CSP, and HTTP-to-HTTPS redirects.
 
 Sonar identifies its requests with this HTTP header:
 
