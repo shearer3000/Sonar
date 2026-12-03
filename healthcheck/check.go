@@ -18,7 +18,6 @@ const (
 	Pass   Status = "PASS"
 	Notice Status = "NOTICE"
 	Warn   Status = "WARN"
-	Fail   Status = "FAIL"
 	Error  Status = "ERROR"
 )
 
@@ -212,7 +211,7 @@ func getHeaders(ctx context.Context, client *http.Client, address string) (*http
 }
 
 func checkRedirect(ctx context.Context, client *http.Client, host string) (Finding, *url.URL) {
-	finding := Finding{Name: "HTTP redirect", Status: Fail}
+	finding := Finding{Name: "HTTP redirect", Status: Error}
 	address := "http://" + host
 	var destination *url.URL
 	var chain []string

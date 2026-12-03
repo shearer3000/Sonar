@@ -32,11 +32,11 @@ func TestCheck(t *testing.T) {
 		want                 map[string]Status
 	}{
 		{"healthy", "", "", false, nil},
-		{"no HTTP redirect", "no-redirect", "", false, map[string]Status{"HTTP redirect": Fail}},
-		{"redirect loop", "loop", "", false, map[string]Status{"HTTP redirect": Fail}},
-		{"redirect limit", "limit", "", false, map[string]Status{"HTTP redirect": Fail}},
-		{"missing Location", "no-location", "", false, map[string]Status{"HTTP redirect": Fail}},
-		{"downgrade", "downgrade", "", false, map[string]Status{"HTTP redirect": Fail}},
+		{"no HTTP redirect", "no-redirect", "", false, map[string]Status{"HTTP redirect": Error}},
+		{"redirect loop", "loop", "", false, map[string]Status{"HTTP redirect": Error}},
+		{"redirect limit", "limit", "", false, map[string]Status{"HTTP redirect": Error}},
+		{"missing Location", "no-location", "", false, map[string]Status{"HTTP redirect": Error}},
+		{"downgrade", "downgrade", "", false, map[string]Status{"HTTP redirect": Error}},
 		{"missing CSP", "no-csp", "", false, map[string]Status{"CSP": Notice}},
 		{"report-only CSP is a notice", "report-only-csp", "", false, map[string]Status{"CSP": Notice}},
 		{"exposed X-Powered-By is a notice", "powered-by", "", false, map[string]Status{"X-Powered-By": Notice}},
@@ -216,7 +216,7 @@ func TestOverall(t *testing.T) {
 		{"all pass", []Status{Pass, Pass}, AllPassing},
 		{"notice", []Status{Pass, Notice}, Investigate},
 		{"warn", []Status{Pass, Warn, Notice}, Investigate},
-		{"fail", []Status{Warn, Fail}, ActionRequired},
+		{"warn and error", []Status{Warn, Error}, ActionRequired},
 		{"error", []Status{Notice, Error}, ActionRequired},
 		{"no findings", nil, ActionRequired},
 	} {

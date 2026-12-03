@@ -105,7 +105,9 @@ response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md),
 - Request the HTTP version of the target and inspect its redirect chain.
 - Report whether it reaches HTTPS, the redirect chain, and the final destination.
 - Detect redirect loops, excessive redirects, and HTTPS-to-HTTP downgrades.
-- Report an HTTP response that does not redirect to HTTPS as a failed check.
+- Report an HTTP response that does not redirect to HTTPS, a loop, excessive
+  redirects, or a downgrade as `ERROR` (see
+  [ADR 0013](adr/0013-remove-fail-status.md)).
 - Keep this finding separate from the HSTS result.
 
 ### Additional diagnostics
@@ -150,7 +152,7 @@ Illustrative output only; these are not live results:
 
 ```text
 Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED
-Findings: PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing
+Findings: PASS ok  NOTICE advisory  WARN warning  ERROR failed or unavailable
 
 www.example.com                        ⛔ ACTION REQUIRED
   Public IPs    192.0.2.10
@@ -179,13 +181,15 @@ Finished: 3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔
 - Each site header shows an overall traffic light, separate from finding
   statuses (see [ADR 0010](adr/0010-overall-status-traffic-light.md)):
   ✅ `ALL CHECKS PASSING` when every finding is `PASS`; ⚠️ `INVESTIGATE`
-  when any finding is `NOTICE` or `WARN` and none is `FAIL` or `ERROR`;
-  ⛔ `ACTION REQUIRED` when any finding is `FAIL` or `ERROR`, or the site
+  when any finding is `NOTICE` or `WARN` and none is `ERROR`;
+  ⛔ `ACTION REQUIRED` when any finding is `ERROR`, or the site
   produced no findings.
-- Use explicit labels such as `PASS`, `FAIL`, `ERROR`, and `UNKNOWN`; do not rely
+- Use explicit labels such as `PASS`, `WARN`, `ERROR`, and `UNKNOWN`; do not rely
   on colour alone.
-- Distinguish an observed policy failure from a check that could not execute.
-  Both prevent a required check from passing.
+- Findings use four statuses: `PASS`, `NOTICE`, `WARN`, and `ERROR` (see
+  [ADR 0013](adr/0013-remove-fail-status.md)). `ERROR` covers both an observed
+  policy failure and a check that could not execute; the finding detail
+  distinguishes them. Both prevent a required check from passing.
 - Show actionable explanations beneath each site and a final run summary.
 - Avoid prompts in the default mode so it also works under a scheduler.
 - Keep operational diagnostics separate from report output, using stderr where

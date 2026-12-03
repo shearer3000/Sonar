@@ -30,7 +30,7 @@ func TestRun(t *testing.T) {
 		{"default", nil, healthcheck.Pass, 0, defaultHosts},
 		{"single site", []string{"--site", "example.com"}, healthcheck.Pass, 0, []string{"example.com"}},
 		{"warning is advisory", nil, healthcheck.Warn, 0, defaultHosts},
-		{"failed check", nil, healthcheck.Fail, 1, defaultHosts},
+		{"failed check", nil, healthcheck.Error, 1, defaultHosts},
 		{"URL is not a hostname", []string{"--site", "https://example.com"}, healthcheck.Pass, 2, nil},
 		{"port is not a hostname", []string{"--site", "example.com:443"}, healthcheck.Pass, 2, nil},
 		{"empty hostname", []string{"--site", ""}, healthcheck.Pass, 2, nil},
@@ -52,7 +52,7 @@ func TestRun(t *testing.T) {
 			if len(tt.hosts) > 0 {
 				expected := append([]string{
 					"Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED",
-					"Findings: PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing",
+					"Findings: PASS ok  NOTICE advisory  WARN warning  ERROR failed or unavailable",
 					"HSTS",
 					fmt.Sprintf("Finished: %d sites", len(tt.hosts)),
 				}, tt.hosts...)
@@ -79,10 +79,10 @@ func TestPrintLegendColors(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := "Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED\n" +
-			"Findings: PASS ok  NOTICE advisory  WARN warning  FAIL policy failed  ERROR error or missing\n\n"
+			"Findings: PASS ok  NOTICE advisory  WARN warning  ERROR failed or unavailable\n\n"
 		if color {
 			want = "Sites:    ✅ \x1b[32mALL CHECKS PASSING\x1b[0m  ⚠️ \x1b[33mINVESTIGATE\x1b[0m  ⛔ \x1b[31mACTION REQUIRED\x1b[0m\n" +
-				"Findings: \x1b[32mPASS\x1b[0m ok  \x1b[33mNOTICE\x1b[0m advisory  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[38;5;208mFAIL\x1b[0m policy failed  \x1b[31mERROR\x1b[0m error or missing\n\n"
+				"Findings: \x1b[32mPASS\x1b[0m ok  \x1b[33mNOTICE\x1b[0m advisory  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[31mERROR\x1b[0m failed or unavailable\n\n"
 		}
 		if out.String() != want {
 			t.Errorf("color=%t: got %q, want %q", color, out.String(), want)
@@ -96,7 +96,7 @@ func TestPrintResultColors(t *testing.T) {
 		Findings: []healthcheck.Finding{
 			{Name: "Public IPs", Status: healthcheck.Pass, Detail: "192.0.2.1"},
 			{Name: "CSP", Status: healthcheck.Warn, Detail: "report-only header present"},
-			{Name: "HSTS", Status: healthcheck.Fail, Detail: "header missing"},
+			{Name: "HTTP redirect", Status: healthcheck.Error, Detail: "http://example.com (does not redirect to HTTPS)"},
 			{Name: "HTTPS", Status: healthcheck.Error, Detail: "connection failed"},
 		},
 	}
@@ -105,13 +105,13 @@ func TestPrintResultColors(t *testing.T) {
 		if err := printResult(&out, result, color); err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"PASS - 192.0.2.1", "WARN - report-only header present", "FAIL - header missing", "ERROR - connection failed",
+		want := []string{"PASS - 192.0.2.1", "WARN - report-only header present", "ERROR - http://example.com (does not redirect to HTTPS)", "ERROR - connection failed",
 			"example.com                            ⛔ ACTION REQUIRED\n"}
 		if color {
 			want = []string{
 				"\x1b[32mPASS\x1b[0m - 192.0.2.1",
 				"\x1b[38;5;208mWARN\x1b[0m - report-only header present",
-				"\x1b[38;5;208mFAIL\x1b[0m - header missing",
+				"\x1b[31mERROR\x1b[0m - http://example.com (does not redirect to HTTPS)",
 				"\x1b[31mERROR\x1b[0m - connection failed",
 				"example.com                            ⛔ \x1b[31mACTION REQUIRED\x1b[0m\n",
 			}
@@ -225,7 +225,7 @@ func TestRunCancellation(t *testing.T) {
 	var out, diagnostics bytes.Buffer
 	code := run(ctx, nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
 		cancel()
-		return testResult(target, healthcheck.Fail)
+		return testResult(target, healthcheck.Error)
 	}, "")
 	if code != 2 || !strings.Contains(diagnostics.String(), "Run incomplete") || strings.Contains(out.String(), "Finished:") {
 		t.Fatalf("code=%d, output=%s, diagnostics=%s", code, &out, &diagnostics)
