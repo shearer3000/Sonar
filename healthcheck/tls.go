@@ -73,19 +73,23 @@ func tlsFinding(response *http.Response) Finding {
 		parts[0] += " (below TLS 1.2)"
 	}
 	if len(state.PeerCertificates) > 0 {
-		cert := state.PeerCertificates[0]
-		key, weak := describePublicKey(cert)
+		key, weak := describePublicKey(state.PeerCertificates[0])
 		if weak {
 			finding.Status = Warn
 			key += " (weak key)"
 		}
 		parts = append(parts, key)
-		if issuer := describeIssuer(cert); issuer != "" {
-			parts = append(parts, "issuer "+issuer)
-		}
 	}
 	finding.Detail = strings.Join(parts, "; ")
 	return finding
+}
+
+func issuerFinding(response *http.Response) Finding {
+	issuer := describeIssuer(response.TLS.PeerCertificates[0])
+	if issuer == "" {
+		return Finding{Name: "Issuer", Status: Notice, Detail: "issuer unavailable"}
+	}
+	return Finding{Name: "Issuer", Status: Pass, Detail: issuer}
 }
 
 func httpVersionFinding(response *http.Response) Finding {

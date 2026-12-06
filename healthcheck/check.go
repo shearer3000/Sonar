@@ -156,6 +156,7 @@ func check(
 		if response.TLS != nil {
 			if len(response.TLS.PeerCertificates) > 0 {
 				https = certificateExpiry(response.TLS.PeerCertificates[0].NotAfter, time.Now(), response.Status)
+				connection = append(connection, issuerFinding(response))
 			}
 			connection = append(connection, tlsFinding(response), httpVersionFinding(response))
 		}

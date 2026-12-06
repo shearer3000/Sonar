@@ -136,10 +136,10 @@ func TestCheck(t *testing.T) {
 			if tt.dnsError != "" || tt.untrusted {
 				additional["Domain expiry"] = Notice
 			}
-			wantFindings := 6 + len(securityHeaderNames) + len(additional)
+			wantFindings := 7 + len(securityHeaderNames) + len(additional)
 			if tt.untrusted {
-				// TLS, HTTP version, Passive Edge/WAF detection, and Response time are omitted when HTTPS fails.
-				wantFindings -= 3
+				// Issuer, TLS, HTTP version, Passive Edge/WAF detection, and Response time are omitted when HTTPS fails.
+				wantFindings -= 4
 			}
 			if len(result.Findings) != wantFindings {
 				t.Fatalf("missing checks: %+v", result)
@@ -160,8 +160,11 @@ func TestCheck(t *testing.T) {
 				if finding.Name == "HTTPS" && want == Pass && !strings.Contains(finding.Detail, "expires ") {
 					t.Errorf("HTTPS detail missing certificate expiry: %q", finding.Detail)
 				}
-				if finding.Name == "TLS" && !strings.Contains(finding.Detail, "TLS 1.3; RSA 2048; issuer ") {
-					t.Errorf("TLS detail missing version, key, or issuer: %q", finding.Detail)
+				if finding.Name == "Issuer" && (finding.Detail == "" || strings.HasPrefix(finding.Detail, "issuer ")) {
+					t.Errorf("unexpected Issuer detail: %q", finding.Detail)
+				}
+				if finding.Name == "TLS" && finding.Detail != "TLS 1.3; RSA 2048" {
+					t.Errorf("TLS detail unexpected: %q", finding.Detail)
 				}
 				if finding.Name == "HTTP version" && finding.Detail != "HTTP/2.0 (h2); h3 not advertised" {
 					t.Errorf("unexpected HTTP version detail: %q", finding.Detail)

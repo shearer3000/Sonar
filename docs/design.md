@@ -50,9 +50,13 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
   (yellow, advisory; does not fail the site) at 30 days or less, and `WARN`
   (orange; advisory, marks the site ⚠️) at 14 days or less (see
   [ADR 0006](adr/0006-certificate-expiry-warning.md)).
-- When HTTPS succeeds, report a `TLS` finding with the negotiated TLS version,
-  leaf key type and size, and issuer, and a `Response time` finding (see
-  [ADR 0007](adr/0007-tls-connection-diagnostics.md)). TLS versions below 1.2,
+- When HTTPS succeeds, report a separate `Issuer` finding with the leaf
+  certificate's issuer (see [ADR 0016](adr/0016-certificate-issuer-finding.md)):
+  `PASS` when present, `NOTICE` if both organisation and common name are empty.
+- When HTTPS succeeds, report a `TLS` finding with the negotiated TLS version
+  and leaf key type and size, and a `Response time` finding (see
+  [ADR 0007](adr/0007-tls-connection-diagnostics.md) and
+  [ADR 0016](adr/0016-certificate-issuer-finding.md)). TLS versions below 1.2,
   RSA keys under 2048 bits, and ECDSA curves weaker than P-256 are `WARN`. A
   response time over 3 seconds is `NOTICE`.
 - When HTTPS succeeds, report an `HTTP version` finding (see

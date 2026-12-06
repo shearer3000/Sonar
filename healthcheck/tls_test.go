@@ -84,8 +84,8 @@ func TestTLSFinding(t *testing.T) {
 		want    Status
 		detail  string
 	}{
-		{"modern RSA", tls.VersionTLS13, rsaKey(2048), Pass, "TLS 1.3; RSA 2048; issuer Let's Encrypt E6"},
-		{"ECDSA P-256", tls.VersionTLS12, &ecdsa.PublicKey{Curve: elliptic.P256()}, Pass, "TLS 1.2; ECDSA P-256;"},
+		{"modern RSA", tls.VersionTLS13, rsaKey(2048), Pass, "TLS 1.3; RSA 2048"},
+		{"ECDSA P-256", tls.VersionTLS12, &ecdsa.PublicKey{Curve: elliptic.P256()}, Pass, "TLS 1.2; ECDSA P-256"},
 		{"Ed25519", tls.VersionTLS13, ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)), Pass, "Ed25519"},
 		{"small RSA key", tls.VersionTLS13, rsaKey(1024), Warn, "RSA 1024 (weak key)"},
 		{"weak ECDSA curve", tls.VersionTLS13, &ecdsa.PublicKey{Curve: elliptic.P224()}, Warn, "ECDSA P-224 (weak key)"},
@@ -99,8 +99,32 @@ func TestTLSFinding(t *testing.T) {
 				PeerCertificates:   []*x509.Certificate{{PublicKey: tt.key, Issuer: issuer}},
 			}}
 			got := tlsFinding(response)
-			if got.Name != "TLS" || got.Status != tt.want || !strings.Contains(got.Detail, tt.detail) || strings.Contains(got.Detail, "HTTP/") {
+			if got.Name != "TLS" || got.Status != tt.want || !strings.Contains(got.Detail, tt.detail) ||
+				strings.Contains(got.Detail, "HTTP/") || strings.Contains(got.Detail, "issuer") {
 				t.Errorf("got %+v, want %s containing %q", got, tt.want, tt.detail)
+			}
+		})
+	}
+}
+
+func TestIssuerFinding(t *testing.T) {
+	tests := []struct {
+		name   string
+		issuer pkix.Name
+		want   Status
+		detail string
+	}{
+		{"populated issuer", pkix.Name{Organization: []string{"Let's Encrypt"}, CommonName: "E6"}, Pass, "Let's Encrypt E6"},
+		{"empty issuer", pkix.Name{}, Notice, "issuer unavailable"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			response := &http.Response{TLS: &tls.ConnectionState{
+				PeerCertificates: []*x509.Certificate{{Issuer: tt.issuer}},
+			}}
+			got := issuerFinding(response)
+			if got.Name != "Issuer" || got.Status != tt.want || got.Detail != tt.detail {
+				t.Errorf("got %+v, want Issuer %s %q", got, tt.want, tt.detail)
 			}
 		})
 	}

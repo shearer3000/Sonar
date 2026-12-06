@@ -154,7 +154,7 @@ func TestPrintResultOrderAndAlignment(t *testing.T) {
 func TestPrintResultChecklistOrder(t *testing.T) {
 	want := []string{
 		"Domain expiry", "Public IPs", "Response time", "Passive Edge/WAF detection", "HTTP redirect", "HTTPS",
-		"TLS", "Legacy TLS", "HTTP version", "HSTS", "CSP", "X-Frame-Options",
+		"Issuer", "TLS", "Legacy TLS", "HTTP version", "HSTS", "CSP", "X-Frame-Options",
 		"X-XSS-Protection", "X-Content-Type-Options", "Referrer-Policy",
 		"Permissions-Policy", "X-Powered-By", "SPF", "DMARC", "Apex/www",
 	}
