@@ -49,6 +49,7 @@ Response time
 Passive Edge/WAF detection
 HTTP redirect
 HTTPS
+Issuer
 TLS
 Legacy TLS
 HTTP version
