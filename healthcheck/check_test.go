@@ -195,20 +195,33 @@ func TestCertificateExpiry(t *testing.T) {
 	day := 24 * time.Hour
 	tests := []struct {
 		name      string
+		lifetime  time.Duration
 		remaining time.Duration
 		want      Status
 		note      string
 	}{
-		{"well before expiry", 90 * day, Pass, ""},
-		{"just outside 30 days", 30*day + time.Minute, Pass, ""},
-		{"exactly 30 days", 30 * day, Notice, "renew within 30 days"},
-		{"just outside 14 days", 14*day + time.Minute, Notice, "renew within 30 days"},
-		{"exactly 14 days", 14 * day, Warn, "renew within 14 days"},
-		{"one day left", day, Warn, "renew within 14 days"},
+		{"long cert well before expiry", 365 * day, 90 * day, Pass, ""},
+		{"long cert just outside 30 days", 365 * day, 30*day + time.Minute, Pass, ""},
+		{"long cert capped at 30 days", 365 * day, 30 * day, Notice, "renew within 30 days"},
+		{"long cert just outside 14 days", 365 * day, 14*day + time.Minute, Notice, "renew within 30 days"},
+		{"long cert capped at 14 days", 365 * day, 14 * day, Warn, "renew within 14 days"},
+		{"90d cert at 30d renewal trigger", 90 * day, 30 * day, Pass, ""},
+		{"90d cert just outside 20% window", 90 * day, 18*day + time.Minute, Pass, ""},
+		{"90d cert at 20% notice window", 90 * day, 18 * day, Notice, "renew within 18 days"},
+		{"90d cert at 10% warn window", 90 * day, 9 * day, Warn, "renew within 9 days"},
+		{"45d cert at 15d renewal trigger", 45 * day, 15 * day, Pass, ""},
+		{"45d cert at 20% notice window", 45 * day, 9 * day, Notice, "renew within 9 days"},
+		{"45d cert at 10% warn window", 45 * day, 4*day + 12*time.Hour, Warn, "renew within 5 days"},
+		{"short-lived cert healthy", 160 * time.Hour, 80 * time.Hour, Pass, ""},
+		{"short-lived cert notice", 160 * time.Hour, 32 * time.Hour, Notice, "renew within 32 hours"},
+		{"short-lived cert warn", 160 * time.Hour, 16 * time.Hour, Warn, "renew within 16 hours"},
+		{"non-positive lifetime falls back to fixed windows", 0, 14 * day, Warn, "renew within 14 days"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := certificateExpiry(now.Add(tt.remaining), now, "200 OK")
+			notAfter := now.Add(tt.remaining)
+			notBefore := notAfter.Add(-tt.lifetime)
+			got := certificateExpiry(notBefore, notAfter, now, "200 OK")
 			if got.Status != tt.want || !strings.Contains(got.Detail, "expires ") || !strings.Contains(got.Detail, tt.note) {
 				t.Errorf("got %+v, want %s with %q", got, tt.want, tt.note)
 			}

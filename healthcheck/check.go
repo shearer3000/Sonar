@@ -3,6 +3,7 @@ package healthcheck
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -155,7 +156,8 @@ func check(
 		https.Detail = "certificate valid; " + response.Status
 		if response.TLS != nil {
 			if len(response.TLS.PeerCertificates) > 0 {
-				https = certificateExpiry(response.TLS.PeerCertificates[0].NotAfter, time.Now(), response.Status)
+				leaf := response.TLS.PeerCertificates[0]
+				https = certificateExpiry(leaf.NotBefore, leaf.NotAfter, time.Now(), response.Status)
 				connection = append(connection, issuerFinding(response))
 			}
 			connection = append(connection, tlsFinding(response), httpVersionFinding(response))
@@ -176,31 +178,61 @@ func check(
 	return result
 }
 
-func certificateExpiry(notAfter, now time.Time, responseStatus string) Finding {
+func certificateExpiry(notBefore, notAfter, now time.Time, responseStatus string) Finding {
 	remaining := notAfter.Sub(now)
-	finding := Finding{Name: "HTTPS", Status: expiryStatus(remaining)}
+	noticeWindow, warnWindow := certificateExpiryWindows(notAfter.Sub(notBefore))
+	finding := Finding{Name: "HTTPS", Status: expiryStatusForWindows(remaining, noticeWindow, warnWindow)}
 	note := ""
 	switch finding.Status {
 	case Warn:
-		note = " - renew within 14 days"
+		note = " - renew within " + formatExpiryWindow(warnWindow)
 	case Notice:
-		note = " - renew within 30 days"
+		note = " - renew within " + formatExpiryWindow(noticeWindow)
 	}
 	exp := notAfter.UTC()
-	finding.Detail = fmt.Sprintf("certificate valid; expires %s (%dd%s); %s",
-		exp.Format(time.RFC3339), int(remaining.Hours()/24), note, responseStatus)
+	finding.Detail = fmt.Sprintf("certificate valid; expires %s (%s%s); %s",
+		exp.Format(time.RFC3339), formatRemaining(remaining), note, responseStatus)
 	return finding
 }
 
+func certificateExpiryWindows(lifetime time.Duration) (notice, warn time.Duration) {
+	if lifetime <= 0 {
+		return expiryNoticeWindow, expiryWarnWindow
+	}
+	return min(expiryNoticeWindow, lifetime/5), min(expiryWarnWindow, lifetime/10)
+}
+
 func expiryStatus(remaining time.Duration) Status {
+	return expiryStatusForWindows(remaining, expiryNoticeWindow, expiryWarnWindow)
+}
+
+func expiryStatusForWindows(remaining, noticeWindow, warnWindow time.Duration) Status {
 	switch {
-	case remaining <= expiryWarnWindow:
+	case remaining <= warnWindow:
 		return Warn
-	case remaining <= expiryNoticeWindow:
+	case remaining <= noticeWindow:
 		return Notice
 	default:
 		return Pass
 	}
+}
+
+func formatRemaining(remaining time.Duration) string {
+	if remaining > 0 && remaining < 24*time.Hour {
+		return fmt.Sprintf("%dh", max(1, int(remaining.Hours())))
+	}
+	return fmt.Sprintf("%dd", int(remaining.Hours()/24))
+}
+
+func formatExpiryWindow(window time.Duration) string {
+	if window < 48*time.Hour {
+		hours := max(1, int(math.Round(window.Hours())))
+		if hours == 1 {
+			return "1 hour"
+		}
+		return fmt.Sprintf("%d hours", hours)
+	}
+	return fmt.Sprintf("%d days", int(math.Round(window.Hours()/24)))
 }
 
 func checkError(name string, err error) Finding {

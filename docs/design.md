@@ -46,10 +46,10 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
 - Request the target over HTTPS with normal certificate and hostname validation.
 - Report TLS or connection failures explicitly; never disable certificate
   verification to obtain a passing result.
-- Display the leaf certificate's expiry and days remaining. Report `NOTICE`
-  (yellow, advisory; does not fail the site) at 30 days or less, and `WARN`
-  (orange; advisory, marks the site ⚠️) at 14 days or less (see
-  [ADR 0006](adr/0006-certificate-expiry-warning.md)).
+- Display the leaf certificate's expiry and remaining time. Report `NOTICE`
+  (yellow, advisory) at `min(30 days, 20% of lifetime)` or less, and `WARN`
+  (orange, advisory; marks the site ⚠️) at `min(14 days, 10% of lifetime)` or
+  less (see [ADR 0006](adr/0006-certificate-expiry-warning.md)).
 - When HTTPS succeeds, report a separate `Issuer` finding with the leaf
   certificate's issuer (see [ADR 0016](adr/0016-certificate-issuer-finding.md)):
   `PASS` when present, `NOTICE` if both organisation and common name are empty.
@@ -129,8 +129,8 @@ response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md),
 
 [ADR 0008](adr/0008-additional-low-cost-diagnostics.md) adds:
 
-- Domain registration expiry from the zone's RDAP response, using the same
-  thresholds as certificate expiry. Unavailable expiry is advisory.
+- Domain registration expiry from the zone's RDAP response, using fixed 30-day
+  (`NOTICE`) and 14-day (`WARN`) thresholds. Unavailable expiry is advisory.
 - A separate, certificate-verified TLS 1.0/1.1 handshake probe. It sends no
   application data and does not change the normal HTTPS check.
 - Zone-level SPF and DMARC TXT checks. Missing records are advisory.
