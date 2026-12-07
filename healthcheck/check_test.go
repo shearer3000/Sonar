@@ -354,13 +354,34 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 			}
 			return nil, errors.New("no NS at subdomain")
 		}
-		got := lookupDNSAuthority(context.Background(), "www.terabyte.co.nz", lookupNS)
+		got := lookupDNSAuthority(context.Background(), "www.terabyte.co.nz", lookupNS, noCNAME)
 		wantNS := []string{"aria.ns.cloudflare.com", "nash.ns.cloudflare.com"}
 		if got.Zone != "terabyte.co.nz" || got.Provider != "Cloudflare" || got.Source != "static" || !reflect.DeepEqual(got.Nameservers, wantNS) || got.Err != nil {
 			t.Fatalf("unexpected authority: %+v", got)
 		}
 		if !reflect.DeepEqual(queried, []string{"www.terabyte.co.nz", "terabyte.co.nz"}) {
 			t.Errorf("queried %v, want subdomain then apex", queried)
+		}
+	})
+
+	t.Run("skips CNAME subdomain so followed NS does not misidentify zone", func(t *testing.T) {
+		var queriedNS []string
+		lookupNS := func(_ context.Context, name string) ([]*net.NS, error) {
+			queriedNS = append(queriedNS, name)
+			return []*net.NS{{Host: "ns.freeparking.co.nz."}}, nil
+		}
+		lookupCNAME := func(_ context.Context, name string) (string, error) {
+			if name == "www.example.com" {
+				return "example.com.", nil
+			}
+			return name + ".", nil
+		}
+		got := lookupDNSAuthority(context.Background(), "www.example.com", lookupNS, lookupCNAME)
+		if got.Zone != "example.com" || got.Provider != "Umbrellar / Freeparking" {
+			t.Fatalf("unexpected authority: %+v", got)
+		}
+		if !reflect.DeepEqual(queriedNS, []string{"example.com"}) {
+			t.Errorf("queriedNS = %v, want [example.com]", queriedNS)
 		}
 	})
 
@@ -371,7 +392,7 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 				{Host: "ns1.1stdomains.net.nz."},
 			}, nil
 		}
-		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS)
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, noCNAME)
 		if got.Provider != "1st Domains, AWS Route 53" || got.Source != "static" {
 			t.Fatalf("got provider=%q source=%q", got.Provider, got.Source)
 		}
@@ -419,7 +440,7 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
 			return []*net.NS{{Host: "ns1.customdns.co.nz."}}, nil
 		}
-		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS)
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, noCNAME)
 		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &got)
 		if got.Provider != "Custom DNS Ltd" || got.Source != "rdap" {
 			t.Fatalf("got %+v, want Custom DNS Ltd via rdap", got)
@@ -445,7 +466,7 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
 			return []*net.NS{{Host: "ns1.example.co.nz."}}, nil
 		}
-		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS)
+		got := lookupDNSAuthority(context.Background(), "example.co.nz", lookupNS, noCNAME)
 		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &got)
 		if got.Provider != "Example Registrar Inc." || got.Source != "rdap" {
 			t.Fatalf("got %+v, want Example Registrar Inc.", got)
@@ -464,12 +485,46 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 		lookupNS := func(_ context.Context, _ string) ([]*net.NS, error) {
 			return []*net.NS{{Host: "ns1.unknown-provider.example."}}, nil
 		}
-		got := lookupDNSAuthority(context.Background(), "example.test", lookupNS)
+		got := lookupDNSAuthority(context.Background(), "example.test", lookupNS, noCNAME)
 		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &got)
 		if got.Provider != "" || got.Source != "" || got.Err != nil || len(got.Nameservers) != 1 {
 			t.Fatalf("expected unknown provider, got %+v", got)
 		}
 		if expiry.Status != Notice || expiry.Err == nil || !strings.Contains(expiry.Detail, "500") {
+			t.Errorf("unexpected expiry: %+v", expiry)
+		}
+	})
+
+	t.Run("queries registrable domain even for delegated subdomain zone", func(t *testing.T) {
+		var requestedPaths []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requestedPaths = append(requestedPaths, r.URL.Path)
+			w.Header().Set("Content-Type", "application/rdap+json")
+			_, _ = io.WriteString(w, `{"events":[{"eventAction":"expiration","eventDate":"2099-01-02T03:04:05Z"}]}`)
+		}))
+		defer server.Close()
+
+		auth := DNSAuthority{Zone: "sub.example.com", Nameservers: []string{"ns1.example.com"}}
+		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &auth)
+		if expiry.Status != Pass {
+			t.Fatalf("unexpected expiry: %+v", expiry)
+		}
+		if !reflect.DeepEqual(requestedPaths, []string{"/domain/example.com"}) {
+			t.Errorf("requested %v, want [/domain/example.com]", requestedPaths)
+		}
+	})
+
+	t.Run("surfaces RFC 9083 error title on RDAP 404", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/rdap+json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"errorCode":404,"title":"No RDAP service is available for this resource"}`)
+		}))
+		defer server.Close()
+
+		auth := DNSAuthority{Zone: "example.co.nz", Nameservers: []string{"ns1.example.co.nz"}}
+		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &auth)
+		if expiry.Status != Notice || expiry.Err == nil || !strings.Contains(expiry.Detail, "No RDAP service is available for this resource") {
 			t.Errorf("unexpected expiry: %+v", expiry)
 		}
 	})

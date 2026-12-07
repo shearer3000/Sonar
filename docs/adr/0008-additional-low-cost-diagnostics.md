@@ -27,8 +27,9 @@ timeouts.
 
 ### 1. Domain registration expiry (RDAP)
 
-- Query RDAP for the zone found by the DNS authority lookup
-  ([ADR 0003](0003-dns-authority-lookup.md)). Read the
+- Query RDAP for the registrable domain of the zone found by the DNS
+  authority lookup ([ADR 0003](0003-dns-authority-lookup.md)), so delegated
+  subdomains still look up the registered domain. Read the
   `events[].eventDate` entry whose `eventAction` is `expiration`.
 - Fetch the zone's RDAP record once per site when a zone is found, even for
   known DNS providers. When the static NS suffix table has no match, reuse
@@ -39,10 +40,12 @@ timeouts.
   - `PASS` (green): more than 30 days remaining.
   - `NOTICE` (yellow, advisory): 30 days or less.
   - `WARN` (orange; fails the site): 14 days or less, or already expired.
-- Some registries do not publish an expiration event. The lookup can also fail
-  or time out. In both cases, report `NOTICE` with an `UNKNOWN` detail, for
-  example `NOTICE - UNKNOWN (registry does not publish expiry)`, so the site
-  does not fail.
+- Some registries do not publish an expiration event or have no IANA RDAP
+  service (for example `.nz`, whose WHOIS also omits expiry dates). The lookup
+  can also fail or time out. In all of these cases, report `NOTICE` with an
+  `UNKNOWN` detail — surfacing the RFC 9083 error `title` when present (for
+  example `UNKNOWN (RDAP: No RDAP service is available for this resource)`) —
+  so the site does not fail.
 - Display the expiry timestamp and days remaining, as for certificates.
 
 ### 2. Legacy TLS acceptance

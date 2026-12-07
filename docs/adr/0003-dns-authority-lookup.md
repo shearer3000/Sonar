@@ -28,7 +28,10 @@ reference for where DNS records are managed without leaving the CLI.
   walking up parent labels from the target hostname to find the authoritative
   zone apex while stopping before single-label TLDs and common multi-label
   public suffixes (such as `co.nz`, `org.nz`, `net.nz`, `govt.nz`, `ac.nz`,
-  `com.au`, and `co.uk`). Normalise, deduplicate, and sort NS hostnames.
+  `com.au`, and `co.uk`). Skip non-apex candidates that resolve as a `CNAME`
+  (via `net.Resolver.LookupCNAME`), because a `CNAME` cannot be a zone apex
+  and resolvers follow it to return the target's `NS` records. Normalise,
+  deduplicate, and sort NS hostnames.
 - Map resolved NS hostnames to a human-friendly provider/owner name using a
   built-in static suffix table covering major global and NZ/AU DNS providers.
 - When NS records are present but not matched by the static table, fall back to

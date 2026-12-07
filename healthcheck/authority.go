@@ -134,6 +134,7 @@ func lookupDNSAuthority(
 	ctx context.Context,
 	host string,
 	lookupNS func(context.Context, string) ([]*net.NS, error),
+	lookupCNAME func(context.Context, string) (string, error),
 ) DNSAuthority {
 	normalized := normalizeHost(host)
 	if normalized == "" || net.ParseIP(normalized) != nil || lookupNS == nil {
@@ -142,7 +143,22 @@ func lookupDNSAuthority(
 
 	var auth DNSAuthority
 	var lastErr error
-	for _, candidate := range zoneCandidates(normalized) {
+	candidates := zoneCandidates(normalized)
+	for i, candidate := range candidates {
+		// A CNAME cannot coexist with authoritative NS records (RFC 1034); skip
+		// non-apex CNAMEs so CNAME-followed NS answers don't misidentify the zone.
+		if lookupCNAME != nil && i < len(candidates)-1 {
+			cname, err := lookupCNAME(ctx, candidate)
+			if err != nil && ctx.Err() != nil {
+				lastErr = err
+				break
+			}
+			if err == nil {
+				if target := normalizeHost(cname); target != "" && target != candidate {
+					continue
+				}
+			}
+		}
 		records, err := lookupNS(ctx, candidate)
 		if err != nil {
 			lastErr = err
@@ -212,6 +228,14 @@ func zoneCandidates(host string) []string {
 	return candidates
 }
 
+func registrableDomain(host string) string {
+	candidates := zoneCandidates(normalizeHost(host))
+	if len(candidates) == 0 {
+		return ""
+	}
+	return candidates[len(candidates)-1]
+}
+
 func isPublicSuffix(domain string) bool {
 	if !strings.Contains(domain, ".") {
 		return true
@@ -269,7 +293,11 @@ func checkRegistration(ctx context.Context, client *http.Client, baseURL string,
 	rdapCtx, cancel := context.WithTimeout(ctx, rdapTimeout)
 	defer cancel()
 
-	endpoint := strings.TrimRight(baseURL, "/") + "/domain/" + url.PathEscape(auth.Zone)
+	domain := registrableDomain(auth.Zone)
+	if domain == "" {
+		domain = auth.Zone
+	}
+	endpoint := strings.TrimRight(baseURL, "/") + "/domain/" + url.PathEscape(domain)
 	payload, err := fetchRDAP(rdapCtx, client, endpoint)
 	if err != nil {
 		return Finding{Name: name, Status: Notice, Detail: "UNKNOWN (RDAP: " + err.Error() + ")", Err: err}
@@ -313,6 +341,14 @@ func fetchRDAP(ctx context.Context, client *http.Client, endpoint string) (rdapR
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		var errPayload struct {
+			Title string `json:"title"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, maxRDAPBodyBytes)).Decode(&errPayload) == nil {
+			if title := strings.TrimSpace(errPayload.Title); title != "" {
+				return payload, fmt.Errorf("%s", title)
+			}
+		}
 		return payload, fmt.Errorf("HTTP %s", resp.Status)
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, maxRDAPBodyBytes)).Decode(&payload)

@@ -113,7 +113,7 @@ func check(
 	})
 	diagnostics.Go(func() { legacy = legacyProbe(ctx, target.Host) })
 	diagnostics.Go(func() {
-		auth := lookupDNSAuthority(ctx, target.Host, lookupNS)
+		auth := lookupDNSAuthority(ctx, target.Host, lookupNS, lookupCNAME)
 		zone, zoneErr := auth.Zone, auth.Err
 		var expiry, spf, dmarc, apex Finding
 		var zoneChecks sync.WaitGroup
