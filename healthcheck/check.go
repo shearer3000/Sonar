@@ -29,8 +29,8 @@ const (
 )
 
 type Target struct {
-	Host     string
-	OriginIP string
+	Host     string `json:"host"`
+	OriginIP string `json:"originIP,omitempty"`
 }
 
 type Options struct {

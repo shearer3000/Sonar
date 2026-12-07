@@ -14,12 +14,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shearer3000/Sonar/config"
 	"github.com/shearer3000/Sonar/healthcheck"
 )
 
-var defaultTargets = []healthcheck.Target{
-	{Host: "www.terabyte.co.nz"},
-}
+var defaultTargets = config.MustTargets()
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
