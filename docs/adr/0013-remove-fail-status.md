@@ -35,7 +35,8 @@ traffic-light effect:
 
 | Status | Colour | Meaning | Site light |
 | --- | --- | --- | --- |
-| `PASS` | green | Meets the baseline | ✅ when every finding is `PASS` |
+| `PASS` | green | Meets the baseline | ✅ when every finding is `PASS` or `SKIPPED` |
+| `SKIPPED` | grey | Check not applicable or unsupported for the target | ✅ when every other finding is `PASS` |
 | `NOTICE` | yellow | Advisory; worth reviewing | ⚠️ `INVESTIGATE` |
 | `WARN` | orange | Advisory; higher priority than `NOTICE` | ⚠️ `INVESTIGATE` |
 | `ERROR` | red | Required check failed or could not be completed | ⛔ `ACTION REQUIRED` |

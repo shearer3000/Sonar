@@ -236,6 +236,7 @@ func TestOverall(t *testing.T) {
 		want     Overall
 	}{
 		{"all pass", []Status{Pass, Pass}, AllPassing},
+		{"pass and skipped", []Status{Pass, Skipped}, AllPassing},
 		{"notice", []Status{Pass, Notice}, Investigate},
 		{"warn", []Status{Pass, Warn, Notice}, Investigate},
 		{"warn and error", []Status{Warn, Error}, ActionRequired},
@@ -527,7 +528,7 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 		}
 	})
 
-	t.Run("surfaces RFC 9083 error title on RDAP 404", func(t *testing.T) {
+	t.Run("reports SKIPPED when registry has no RDAP service", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/rdap+json")
 			w.WriteHeader(http.StatusNotFound)
@@ -537,8 +538,9 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 
 		auth := DNSAuthority{Zone: "example.co.nz", Nameservers: []string{"ns1.example.co.nz"}}
 		expiry := checkRegistration(context.Background(), server.Client(), server.URL, &auth)
-		if expiry.Status != Notice || expiry.Err == nil || !strings.Contains(expiry.Detail, "No RDAP service is available for this resource") {
-			t.Errorf("unexpected expiry: %+v", expiry)
+		want := "expiry lookup not available for .nz domains (no registry RDAP service)"
+		if expiry.Status != Skipped || expiry.Err != nil || expiry.Detail != want {
+			t.Errorf("got %+v, want status=%s err=nil detail=%q", expiry, Skipped, want)
 		}
 	})
 }

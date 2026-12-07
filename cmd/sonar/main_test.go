@@ -52,7 +52,7 @@ func TestRun(t *testing.T) {
 			if len(tt.hosts) > 0 {
 				expected := append([]string{
 					"Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED",
-					"Findings: PASS ok  NOTICE advisory  WARN warning  ERROR failed or unavailable",
+					"Findings: PASS ok  SKIPPED not applicable  NOTICE advisory  WARN warning  ERROR failed or unavailable",
 					"HSTS",
 					fmt.Sprintf("Finished: %d sites", len(tt.hosts)),
 				}, tt.hosts...)
@@ -79,10 +79,10 @@ func TestPrintLegendColors(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := "Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED\n" +
-			"Findings: PASS ok  NOTICE advisory  WARN warning  ERROR failed or unavailable\n\n"
+			"Findings: PASS ok  SKIPPED not applicable  NOTICE advisory  WARN warning  ERROR failed or unavailable\n\n"
 		if color {
 			want = "Sites:    ✅ \x1b[32mALL CHECKS PASSING\x1b[0m  ⚠️ \x1b[33mINVESTIGATE\x1b[0m  ⛔ \x1b[31mACTION REQUIRED\x1b[0m\n" +
-				"Findings: \x1b[32mPASS\x1b[0m ok  \x1b[33mNOTICE\x1b[0m advisory  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[31mERROR\x1b[0m failed or unavailable\n\n"
+				"Findings: \x1b[32mPASS\x1b[0m ok  \x1b[90mSKIPPED\x1b[0m not applicable  \x1b[33mNOTICE\x1b[0m advisory  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[31mERROR\x1b[0m failed or unavailable\n\n"
 		}
 		if out.String() != want {
 			t.Errorf("color=%t: got %q, want %q", color, out.String(), want)

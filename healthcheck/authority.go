@@ -3,6 +3,7 @@ package healthcheck
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"time"
 )
+
+var errNoRDAPService = errors.New("no RDAP service available")
 
 const (
 	defaultRDAPBaseURL = "https://rdap.org"
@@ -300,6 +303,13 @@ func checkRegistration(ctx context.Context, client *http.Client, baseURL string,
 	endpoint := strings.TrimRight(baseURL, "/") + "/domain/" + url.PathEscape(domain)
 	payload, err := fetchRDAP(rdapCtx, client, endpoint)
 	if err != nil {
+		if errors.Is(err, errNoRDAPService) {
+			return Finding{
+				Name:   name,
+				Status: Skipped,
+				Detail: fmt.Sprintf("expiry lookup not available for %s domains (no registry RDAP service)", tldLabel(domain)),
+			}
+		}
 		return Finding{Name: name, Status: Notice, Detail: "UNKNOWN (RDAP: " + err.Error() + ")", Err: err}
 	}
 	if auth.Provider == "" {
@@ -346,6 +356,9 @@ func fetchRDAP(ctx context.Context, client *http.Client, endpoint string) (rdapR
 		}
 		if json.NewDecoder(io.LimitReader(resp.Body, maxRDAPBodyBytes)).Decode(&errPayload) == nil {
 			if title := strings.TrimSpace(errPayload.Title); title != "" {
+				if resp.StatusCode == http.StatusNotFound && strings.Contains(strings.ToLower(title), "no rdap service") {
+					return payload, fmt.Errorf("%w: %s", errNoRDAPService, title)
+				}
 				return payload, fmt.Errorf("%s", title)
 			}
 		}
@@ -353,6 +366,13 @@ func fetchRDAP(ctx context.Context, client *http.Client, endpoint string) (rdapR
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, maxRDAPBodyBytes)).Decode(&payload)
 	return payload, err
+}
+
+func tldLabel(domain string) string {
+	if i := strings.LastIndex(domain, "."); i >= 0 && i+1 < len(domain) {
+		return domain[i:]
+	}
+	return domain
 }
 
 func extractRDAPOwner(entities []rdapEntity) string {

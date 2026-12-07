@@ -130,7 +130,9 @@ response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md),
 [ADR 0008](adr/0008-additional-low-cost-diagnostics.md) adds:
 
 - Domain registration expiry from the zone's RDAP response, using fixed 30-day
-  (`NOTICE`) and 14-day (`WARN`) thresholds. Unavailable expiry is advisory.
+  (`NOTICE`) and 14-day (`WARN`) thresholds. When a TLD's registry has no RDAP
+  service (such as `.nz`), report `SKIPPED` so it does not trigger
+  `INVESTIGATE`. Other unavailable or failing lookups are `NOTICE`.
 - A separate, certificate-verified TLS 1.0/1.1 handshake probe. It sends no
   application data and does not change the normal HTTPS check.
 - Zone-level SPF and DMARC TXT checks. Missing records are advisory.
@@ -167,7 +169,7 @@ Illustrative output only; these are not live results:
 
 ```text
 Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED
-Findings: PASS ok  NOTICE advisory  WARN warning  ERROR failed or unavailable
+Findings: PASS ok  SKIPPED not applicable  NOTICE advisory  WARN warning  ERROR failed or unavailable
 
 www.example.com                        ⛔ ACTION REQUIRED
   DNS Authority UNKNOWN
@@ -195,16 +197,19 @@ Finished: 3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔
 
 - Each site header shows an overall traffic light, separate from finding
   statuses (see [ADR 0010](adr/0010-overall-status-traffic-light.md)):
-  ✅ `ALL CHECKS PASSING` when every finding is `PASS`; ⚠️ `INVESTIGATE`
-  when any finding is `NOTICE` or `WARN` and none is `ERROR`;
+  ✅ `ALL CHECKS PASSING` when every finding is `PASS` or `SKIPPED`; ⚠️
+  `INVESTIGATE` when any finding is `NOTICE` or `WARN` and none is `ERROR`;
   ⛔ `ACTION REQUIRED` when any finding is `ERROR`, or the site
   produced no findings.
-- Use explicit labels such as `PASS`, `WARN`, `ERROR`, and `UNKNOWN`; do not rely
-  on colour alone.
-- Findings use four statuses: `PASS`, `NOTICE`, `WARN`, and `ERROR` (see
-  [ADR 0013](adr/0013-remove-fail-status.md)). `ERROR` covers both an observed
-  policy failure and a check that could not execute; the finding detail
-  distinguishes them. Both prevent a required check from passing.
+- Use explicit labels such as `PASS`, `SKIPPED`, `WARN`, `ERROR`, and `UNKNOWN`;
+  do not rely on colour alone.
+- Findings use five statuses: `PASS`, `SKIPPED`, `NOTICE`, `WARN`, and `ERROR`
+  (see [ADR 0013](adr/0013-remove-fail-status.md)). `SKIPPED` indicates a check
+  is not applicable or unsupported for the target (for example, domain expiry on
+  a TLD with no RDAP service) and does not degrade the site light. `ERROR`
+  covers both an observed policy failure and a check that could not execute;
+  the finding detail distinguishes them. Both prevent a required check from
+  passing.
 - Show actionable explanations beneath each site in the order of the
   [Findings checklist](../readme.md#findings). Omit the origin address when
   not configured. Show a final run summary.

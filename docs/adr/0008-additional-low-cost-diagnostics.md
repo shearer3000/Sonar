@@ -40,12 +40,14 @@ timeouts.
   - `PASS` (green): more than 30 days remaining.
   - `NOTICE` (yellow, advisory): 30 days or less.
   - `WARN` (orange; fails the site): 14 days or less, or already expired.
-- Some registries do not publish an expiration event or have no IANA RDAP
-  service (for example `.nz`, whose WHOIS also omits expiry dates). The lookup
-  can also fail or time out. In all of these cases, report `NOTICE` with an
-  `UNKNOWN` detail — surfacing the RFC 9083 error `title` when present (for
-  example `UNKNOWN (RDAP: No RDAP service is available for this resource)`) —
-  so the site does not fail.
+- When a TLD has no IANA RDAP service (for example `.nz`, whose WHOIS also
+  omits expiry dates), `rdap.org` returns HTTP 404 with a "No RDAP service"
+  title. Report `SKIPPED` with a clear message naming the TLD (for example
+  `SKIPPED - expiry lookup not available for .nz domains (no registry RDAP service)`),
+  which does not degrade the site traffic light to `INVESTIGATE`.
+- When a registry has RDAP but does not publish an expiration event, or when
+  the lookup fails or times out, report `NOTICE` with an `UNKNOWN` detail —
+  surfacing the RFC 9083 error `title` when present — so the site does not fail.
 - Display the expiry timestamp and days remaining, as for certificates.
 
 ### 2. Legacy TLS acceptance

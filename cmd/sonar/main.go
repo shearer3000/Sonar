@@ -116,11 +116,12 @@ var overallEmoji = map[healthcheck.Overall]string{
 }
 
 func printLegend(out io.Writer, color bool) error {
-	_, err := fmt.Fprintf(out, "Sites:    %s  %s  %s\nFindings: %s ok  %s advisory  %s warning  %s failed or unavailable\n\n",
+	_, err := fmt.Fprintf(out, "Sites:    %s  %s  %s\nFindings: %s ok  %s not applicable  %s advisory  %s warning  %s failed or unavailable\n\n",
 		formatOverall(healthcheck.AllPassing, color),
 		formatOverall(healthcheck.Investigate, color),
 		formatOverall(healthcheck.ActionRequired, color),
 		formatStatus(healthcheck.Pass, color),
+		formatStatus(healthcheck.Skipped, color),
 		formatStatus(healthcheck.Notice, color),
 		formatStatus(healthcheck.Warn, color),
 		formatStatus(healthcheck.Error, color),
@@ -202,6 +203,8 @@ func formatStatus(status healthcheck.Status, color bool) string {
 	switch status {
 	case healthcheck.Pass:
 		code = "32"
+	case healthcheck.Skipped:
+		code = "90"
 	case healthcheck.Notice:
 		code = "33"
 	case healthcheck.Warn:

@@ -16,10 +16,11 @@ import (
 type Status string
 
 const (
-	Pass   Status = "PASS"
-	Notice Status = "NOTICE"
-	Warn   Status = "WARN"
-	Error  Status = "ERROR"
+	Pass    Status = "PASS"
+	Skipped Status = "SKIPPED"
+	Notice  Status = "NOTICE"
+	Warn    Status = "WARN"
+	Error   Status = "ERROR"
 )
 
 const (
@@ -63,7 +64,7 @@ func (r Result) Overall() Overall {
 	overall := AllPassing
 	for _, finding := range r.Findings {
 		switch finding.Status {
-		case Pass:
+		case Pass, Skipped:
 		case Notice, Warn:
 			overall = Investigate
 		default:
