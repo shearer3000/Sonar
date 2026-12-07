@@ -32,7 +32,8 @@ func TestRun(t *testing.T) {
 		{"single site", []string{"--site", "example.com"}, healthcheck.Pass, 0, []string{"example.com"}, false},
 		{"domain expiry flag", []string{"--domain-expiry"}, healthcheck.Pass, 0, defaultHosts, true},
 		{"single site with domain expiry", []string{"--site", "example.com", "--domain-expiry"}, healthcheck.Pass, 0, []string{"example.com"}, true},
-		{"warning is advisory", nil, healthcheck.Warn, 0, defaultHosts, false},
+		{"notice is advisory", nil, healthcheck.Notice, 0, defaultHosts, false},
+		{"warning requires action", nil, healthcheck.Warn, 1, defaultHosts, false},
 		{"failed check", nil, healthcheck.Error, 1, defaultHosts, false},
 		{"URL is not a hostname", []string{"--site", "https://example.com"}, healthcheck.Pass, 2, nil, false},
 		{"port is not a hostname", []string{"--site", "example.com:443"}, healthcheck.Pass, 2, nil, false},
@@ -59,7 +60,7 @@ func TestRun(t *testing.T) {
 			}
 			if len(tt.hosts) > 0 {
 				expected := append([]string{
-					"Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED",
+					"Domain:   A Grade all checks passing  B Grade potential investigation needed  ACTION REQUIRED",
 					"Findings: PASS ok  SKIPPED not applicable  NOTICE advisory  WARN warning  ERROR failed or unavailable",
 					"HSTS",
 					fmt.Sprintf("Finished: %d sites", len(tt.hosts)),
@@ -86,10 +87,10 @@ func TestPrintLegendColors(t *testing.T) {
 		if err := printLegend(&out, color); err != nil {
 			t.Fatal(err)
 		}
-		want := "Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED\n" +
+		want := "Domain:   A Grade all checks passing  B Grade potential investigation needed  ACTION REQUIRED\n" +
 			"Findings: PASS ok  SKIPPED not applicable  NOTICE advisory  WARN warning  ERROR failed or unavailable\n\n"
 		if color {
-			want = "Sites:    ✅ \x1b[32mALL CHECKS PASSING\x1b[0m  ⚠️ \x1b[33mINVESTIGATE\x1b[0m  ⛔ \x1b[31mACTION REQUIRED\x1b[0m\n" +
+			want = "Domain:   \x1b[30;42m A Grade \x1b[0m all checks passing  \x1b[30;43m B Grade \x1b[0m potential investigation needed  \x1b[30;41m ACTION REQUIRED \x1b[0m\n" +
 				"Findings: \x1b[32mPASS\x1b[0m ok  \x1b[90mSKIPPED\x1b[0m not applicable  \x1b[33mNOTICE\x1b[0m advisory  \x1b[38;5;208mWARN\x1b[0m warning  \x1b[31mERROR\x1b[0m failed or unavailable\n\n"
 		}
 		if out.String() != want {
@@ -114,14 +115,14 @@ func TestPrintResultColors(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []string{"PASS - 192.0.2.1", "WARN - report-only header present", "ERROR - http://example.com (does not redirect to HTTPS)", "ERROR - connection failed",
-			"example.com                            ⛔ ACTION REQUIRED\n"}
+			"example.com                            ACTION REQUIRED\n"}
 		if color {
 			want = []string{
 				"\x1b[32mPASS\x1b[0m - 192.0.2.1",
 				"\x1b[38;5;208mWARN\x1b[0m - report-only header present",
 				"\x1b[31mERROR\x1b[0m - http://example.com (does not redirect to HTTPS)",
 				"\x1b[31mERROR\x1b[0m - connection failed",
-				"example.com                            ⛔ \x1b[31mACTION REQUIRED\x1b[0m\n",
+				"example.com                            \x1b[30;41m ACTION REQUIRED \x1b[0m\n",
 			}
 		} else if strings.Contains(out.String(), "\x1b[") {
 			t.Error("plain reports must not contain colour escapes")
@@ -244,7 +245,7 @@ func TestPrintResultDNSAuthority(t *testing.T) {
 			if !strings.Contains(out.String(), tt.want) {
 				t.Errorf("output missing %q:\n%s", tt.want, out.String())
 			}
-			if !strings.Contains(out.String(), "example.test                           ✅ ALL CHECKS PASSING\n") {
+			if !strings.Contains(out.String(), "example.test                           A Grade\n") {
 				t.Errorf("informational DNSAuthority must not fail site:\n%s", out.String())
 			}
 		})
@@ -260,8 +261,8 @@ func TestRunContinuesAfterFailure(t *testing.T) {
 	code := run(context.Background(), nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target, _ healthcheck.Options) healthcheck.Result {
 		return testResult(target, statuses[target.Host])
 	}, "")
-	if code != 1 || !strings.Contains(out.String(), "3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔") ||
-		!strings.Contains(out.String(), "warn.test                              ⚠️ INVESTIGATE\n") ||
+	if code != 1 || !strings.Contains(out.String(), "3 sites - 1 A Grade - 1 B Grade - 1 ACTION REQUIRED") ||
+		!strings.Contains(out.String(), "warn.test                              B Grade\n") ||
 		!strings.Contains(out.String(), "192.0.2.2 (configured)") ||
 		strings.Index(out.String(), "bad.test") >= strings.Index(out.String(), "good.test") {
 		t.Fatalf("code=%d, output:\n%s\ndiagnostics: %s", code, &out, &diagnostics)
@@ -349,7 +350,7 @@ func TestRunSpinner(t *testing.T) {
 					}
 				}
 				if tt.code == 0 {
-					want.WriteString("Finished: 1 sites - 1 ✅ - 0 ⚠️ - 0 ⛔ (250ms)\n")
+					want.WriteString("Finished: 1 sites - 1 A Grade - 0 B Grade - 0 ACTION REQUIRED (250ms)\n")
 				}
 				if code != tt.code || out.buffer.String() != want.String() {
 					t.Errorf("code=%d, stdout=%q; want %d, %q", code, &out.buffer, tt.code, &want)

@@ -50,8 +50,8 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
   verification to obtain a passing result.
 - Display the leaf certificate's expiry and remaining time. Report `NOTICE`
   (yellow, advisory) at `min(30 days, 20% of lifetime)` or less, and `WARN`
-  (orange, advisory; marks the site ⚠️) at `min(14 days, 10% of lifetime)` or
-  less (see [ADR 0006](adr/0006-certificate-expiry-warning.md)).
+  (orange; marks the site `ACTION REQUIRED`) at `min(14 days, 10% of lifetime)`
+  or less (see [ADR 0006](adr/0006-certificate-expiry-warning.md)).
 - When HTTPS succeeds, report a separate `Issuer` finding with the leaf
   certificate's issuer (see [ADR 0016](adr/0016-certificate-issuer-finding.md)):
   `PASS` when present, `NOTICE` if both organisation and common name are empty.
@@ -137,7 +137,7 @@ response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md),
   not set, no RDAP requests are made and the `Domain expiry` finding is
   omitted. When enabled, it uses fixed 30-day (`NOTICE`) and 14-day (`WARN`)
   thresholds; when a TLD's registry has no RDAP service (such as `.nz`), report
-  `SKIPPED` so it does not trigger `INVESTIGATE`. Other unavailable or failing
+  `SKIPPED` so it does not trigger `B Grade`. Other unavailable or failing
   lookups are `NOTICE`.
 - A separate, certificate-verified TLS 1.0/1.1 handshake probe. It sends no
   application data and does not change the normal HTTPS check.
@@ -175,48 +175,53 @@ redirected output (see [ADR 0009](adr/0009-terminal-progress-spinner.md)).
 Illustrative output only; these are not live results:
 
 ```text
-Sites:    ✅ ALL CHECKS PASSING  ⚠️ INVESTIGATE  ⛔ ACTION REQUIRED
+Domain:   A Grade all checks passing  B Grade potential investigation needed  ACTION REQUIRED
 Findings: PASS ok  SKIPPED not applicable  NOTICE advisory  WARN warning  ERROR failed or unavailable
 
-www.example.com                        ⛔ ACTION REQUIRED
+www.example.com                        ACTION REQUIRED
   DNS Authority UNKNOWN
   Public IPs    PASS - 192.0.2.10
   HTTP redirect PASS - redirects to HTTPS
   HTTPS         PASS - certificate valid
   HSTS          ERROR - header missing
 
-www.example.net                        ⚠️ INVESTIGATE
+www.example.net                        B Grade
   DNS Authority UNKNOWN
   Public IPs    PASS - 203.0.113.30
   HTTP redirect PASS - redirects to HTTPS
-  HTTPS         WARN - certificate valid; renew within 14 days
+  HTTPS         NOTICE - certificate valid; renew within 30 days
   HSTS          PASS - max-age=31536000
 
-www.example.org                        ✅ ALL CHECKS PASSING
+www.example.org                        A Grade
   DNS Authority UNKNOWN
   Public IPs    PASS - 198.51.100.20
   HTTP redirect PASS - redirects to HTTPS
   HTTPS         PASS - certificate valid
   HSTS          PASS - max-age=31536000
 
-Finished: 3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔
+Finished: 3 sites - 1 A Grade - 1 B Grade - 1 ACTION REQUIRED
 ```
 
-- Each site header shows an overall traffic light, separate from finding
-  statuses (see [ADR 0010](adr/0010-overall-status-traffic-light.md)):
-  ✅ `ALL CHECKS PASSING` when every finding is `PASS` or `SKIPPED`; ⚠️
-  `INVESTIGATE` when any finding is `NOTICE` or `WARN` and none is `ERROR`;
-  ⛔ `ACTION REQUIRED` when any finding is `ERROR`, or the site
+- Each site header shows an overall grade without emoji icons, separate from
+  finding statuses (see [ADR 0010](adr/0010-overall-status-traffic-light.md)
+  and [ADR 0013](adr/0013-remove-fail-status.md)):
+  `A Grade` (green) when every finding is `PASS` or `SKIPPED`; `B Grade`
+  (yellow) when any finding is `NOTICE` and none is `WARN` or `ERROR`;
+  `ACTION REQUIRED` (red) when any finding is `WARN` or `ERROR`, or the site
   produced no findings.
-- Use explicit labels such as `PASS`, `SKIPPED`, `WARN`, `ERROR`, and `UNKNOWN`;
-  do not rely on colour alone.
+- When colour is enabled, the overall grade renders as black text on a padded
+  green, yellow, or red background. Finding statuses keep coloured text
+  (`PASS` green, `SKIPPED` grey, `NOTICE` yellow, `WARN` orange, `ERROR` red).
+  Plain output has no padding or escapes.
+- Use explicit labels such as `PASS`, `SKIPPED`, `NOTICE`, `WARN`, `ERROR`, and
+  `UNKNOWN`; do not rely on colour alone.
 - Findings use five statuses: `PASS`, `SKIPPED`, `NOTICE`, `WARN`, and `ERROR`
   (see [ADR 0013](adr/0013-remove-fail-status.md)). `SKIPPED` indicates a check
   is not applicable or unsupported for the target (for example, domain expiry on
-  a TLD with no RDAP service) and does not degrade the site light. `ERROR`
+  a TLD with no RDAP service) and does not degrade the site grade. `ERROR`
   covers both an observed policy failure and a check that could not execute;
-  the finding detail distinguishes them. Both prevent a required check from
-  passing.
+  the finding detail distinguishes them. Both `WARN` and `ERROR` mark the site
+  `ACTION REQUIRED`.
 - Show actionable explanations beneath each site in the order of the
   [Findings checklist](../readme.md#findings). Omit the origin address when
   not configured. Show a final run summary.
@@ -229,10 +234,10 @@ persistent interactive UI.
 
 ### Exit behaviour
 
-- `0`: the run completed and every site is ✅ or ⚠️ (`NOTICE` and `WARN`
+- `0`: the run completed and every site is `A Grade` or `B Grade` (`NOTICE`
   findings are advisory).
-- `1`: one or more sites are ⛔ (a required check failed or could not be
-  completed).
+- `1`: one or more sites are `ACTION REQUIRED` (one or more `WARN` or `ERROR`
+  findings, or no findings produced).
 - `2`: invalid invocation or a run-level execution failure.
 
 An unconfigured optional origin address does not affect the exit code. One site's

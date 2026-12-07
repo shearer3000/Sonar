@@ -235,10 +235,12 @@ func TestOverall(t *testing.T) {
 		statuses []Status
 		want     Overall
 	}{
-		{"all pass", []Status{Pass, Pass}, AllPassing},
-		{"pass and skipped", []Status{Pass, Skipped}, AllPassing},
-		{"notice", []Status{Pass, Notice}, Investigate},
-		{"warn", []Status{Pass, Warn, Notice}, Investigate},
+		{"all pass", []Status{Pass, Pass}, AGrade},
+		{"pass and skipped", []Status{Pass, Skipped}, AGrade},
+		{"notice", []Status{Pass, Notice}, BGrade},
+		{"notice and skipped", []Status{Skipped, Notice}, BGrade},
+		{"warn", []Status{Pass, Warn, Notice}, ActionRequired},
+		{"warn only", []Status{Pass, Warn}, ActionRequired},
 		{"warn and error", []Status{Warn, Error}, ActionRequired},
 		{"error", []Status{Notice, Error}, ActionRequired},
 		{"no findings", nil, ActionRequired},

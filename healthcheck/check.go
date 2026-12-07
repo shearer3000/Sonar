@@ -52,12 +52,12 @@ type Result struct {
 	Findings              []Finding
 }
 
-// Overall is a site-level traffic light derived from its findings.
+// Overall is a site-level grade derived from its findings.
 type Overall string
 
 const (
-	AllPassing     Overall = "ALL CHECKS PASSING"
-	Investigate    Overall = "INVESTIGATE"
+	AGrade         Overall = "A Grade"
+	BGrade         Overall = "B Grade"
 	ActionRequired Overall = "ACTION REQUIRED"
 )
 
@@ -65,12 +65,12 @@ func (r Result) Overall() Overall {
 	if len(r.Findings) == 0 {
 		return ActionRequired
 	}
-	overall := AllPassing
+	overall := AGrade
 	for _, finding := range r.Findings {
 		switch finding.Status {
 		case Pass, Skipped:
-		case Notice, Warn:
-			overall = Investigate
+		case Notice:
+			overall = BGrade
 		default:
 			return ActionRequired
 		}
@@ -78,7 +78,7 @@ func (r Result) Overall() Overall {
 	return overall
 }
 
-// Passed reports whether the site needs no action; NOTICE and WARN are advisory.
+// Passed reports whether the site needs no action; NOTICE is advisory.
 func (r Result) Passed() bool {
 	return r.Overall() != ActionRequired
 }

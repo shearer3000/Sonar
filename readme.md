@@ -35,9 +35,17 @@ Run these commands from the repository root with Go installed.
 printed at the top of terminal output; redirected output stays plain,
 or set `NO_COLOR=1` to disable colour
 
-Domain: ✅ **ALL CHECKS PASSING** &nbsp;&nbsp; ⚠️ **INVESTIGATE** potential investigation needed &nbsp;&nbsp; ⛔ **ACTION REQUIRED**
+Domain: 
+**A Grade** all checks passing &nbsp;&nbsp; 
+**B Grade** potential investigation needed &nbsp;&nbsp; 
+**ACTION REQUIRED**
 
-Findings: 🟢 **PASS** ok &nbsp;&nbsp; ⚪ **SKIPPED** not applicable &nbsp;&nbsp; 🟡 **NOTICE** advisory &nbsp;&nbsp; 🟠 **WARN** warning &nbsp;&nbsp; 🔴 **ERROR** failed or unavailable
+Findings: 
+**PASS** ok &nbsp; 
+**SKIPPED** not applicable &nbsp; 
+**NOTICE** advisory &nbsp; 
+**WARN** warning &nbsp; 
+**ERROR** failed or unavailable
 
 ## Findings
 

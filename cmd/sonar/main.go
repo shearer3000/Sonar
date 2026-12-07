@@ -98,9 +98,9 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		return 2
 	}
 	if _, err := fmt.Fprintf(out, "Finished: %d sites - %d %s - %d %s - %d %s (%s)\n", len(results),
-		counts[healthcheck.AllPassing], overallEmoji[healthcheck.AllPassing],
-		counts[healthcheck.Investigate], overallEmoji[healthcheck.Investigate],
-		counts[healthcheck.ActionRequired], overallEmoji[healthcheck.ActionRequired],
+		counts[healthcheck.AGrade], formatOverall(healthcheck.AGrade, color),
+		counts[healthcheck.BGrade], formatOverall(healthcheck.BGrade, color),
+		counts[healthcheck.ActionRequired], formatOverall(healthcheck.ActionRequired, color),
 		time.Since(started).Round(time.Millisecond)); err != nil {
 		fmt.Fprintln(errOut, "Cannot write summary:", err)
 		return 2
@@ -111,16 +111,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 	return 0
 }
 
-var overallEmoji = map[healthcheck.Overall]string{
-	healthcheck.AllPassing:     "✅",
-	healthcheck.Investigate:    "⚠️",
-	healthcheck.ActionRequired: "⛔",
-}
-
 func printLegend(out io.Writer, color bool) error {
-	_, err := fmt.Fprintf(out, "Sites:    %s  %s  %s\nFindings: %s ok  %s not applicable  %s advisory  %s warning  %s failed or unavailable\n\n",
-		formatOverall(healthcheck.AllPassing, color),
-		formatOverall(healthcheck.Investigate, color),
+	_, err := fmt.Fprintf(out, "Domain:   %s all checks passing  %s potential investigation needed  %s\nFindings: %s ok  %s not applicable  %s advisory  %s warning  %s failed or unavailable\n\n",
+		formatOverall(healthcheck.AGrade, color),
+		formatOverall(healthcheck.BGrade, color),
 		formatOverall(healthcheck.ActionRequired, color),
 		formatStatus(healthcheck.Pass, color),
 		formatStatus(healthcheck.Skipped, color),
@@ -184,17 +178,18 @@ func formatDNSAuthority(auth healthcheck.DNSAuthority) string {
 
 func formatOverall(overall healthcheck.Overall, color bool) string {
 	label := string(overall)
-	if color {
-		code := map[healthcheck.Overall]string{
-			healthcheck.AllPassing:     "32",
-			healthcheck.Investigate:    "33",
-			healthcheck.ActionRequired: "31",
-		}[overall]
-		if code != "" {
-			label = "\x1b[" + code + "m" + label + "\x1b[0m"
-		}
+	if !color {
+		return label
 	}
-	return overallEmoji[overall] + " " + label
+	background := map[healthcheck.Overall]string{
+		healthcheck.AGrade:         "42",
+		healthcheck.BGrade:         "43",
+		healthcheck.ActionRequired: "41",
+	}[overall]
+	if background == "" {
+		return label
+	}
+	return highlight(label, background)
 }
 
 func formatStatus(status healthcheck.Status, color bool) string {
@@ -217,4 +212,9 @@ func formatStatus(status healthcheck.Status, color bool) string {
 		return string(status)
 	}
 	return "\x1b[" + code + "m" + string(status) + "\x1b[0m"
+}
+
+// highlight renders a padded label as black text on the given ANSI background.
+func highlight(label, background string) string {
+	return "\x1b[30;" + background + "m " + label + " \x1b[0m"
 }
