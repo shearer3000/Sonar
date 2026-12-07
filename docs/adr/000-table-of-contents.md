@@ -18,4 +18,4 @@
 | 0014 | [HTTP protocol version check (HTTP/2 and HTTP/3)](0014-http-version-check.md) | 🟢 accepted |
 | 0015 | [Passive Edge/WAF detection](0015-passive-waf-edge-detection.md) | 🟢 accepted |
 | 0016 | [Separate certificate issuer finding](0016-certificate-issuer-finding.md) | 🟢 accepted |
-| 0017 | [Opt-in `--domain-expiry` flag with RDAP rate-limit backoff](0017-opt-in-domain-expiry.md) | 🟡 proposed |
+| 0017 | [Opt-in `--domain-expiry` flag with RDAP rate-limit backoff](0017-opt-in-domain-expiry.md) | 🟢 accepted |

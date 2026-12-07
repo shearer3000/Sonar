@@ -125,7 +125,7 @@ func TestCheck(t *testing.T) {
 				}
 				return []*net.NS{{Host: "aria.ns.cloudflare.com."}}, nil
 			}
-			result := check(context.Background(), Target{Host: "example.test"}, lookup, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
+			result := check(context.Background(), Target{Host: "example.test"}, Options{DomainExpiry: true}, lookup, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
 			additional := map[string]Status{"Domain expiry": Pass, "SPF": Notice, "DMARC": Notice, "Legacy TLS": Pass}
 			if !tt.untrusted {
 				additional[wafFindingName] = Notice
@@ -265,7 +265,7 @@ func TestCheckDeadline(t *testing.T) {
 	}), false)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	result := check(ctx, Target{Host: "example.test"}, func(context.Context, string) ([]net.IPAddr, error) {
+	result := check(ctx, Target{Host: "example.test"}, Options{DomainExpiry: true}, func(context.Context, string) ([]net.IPAddr, error) {
 		return []net.IPAddr{{IP: net.ParseIP("192.0.2.1")}}, nil
 	}, func(context.Context, string) ([]*net.NS, error) {
 		return nil, context.DeadlineExceeded
@@ -426,7 +426,7 @@ func TestLookupDNSAuthorityStatic(t *testing.T) {
 		lookupNS := func(context.Context, string) ([]*net.NS, error) {
 			return nil, errors.New("NS lookup failed")
 		}
-		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
+		result := check(context.Background(), Target{Host: "example.test"}, Options{}, lookupIP, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
 		if !result.Passed() {
 			t.Fatalf("NS lookup error must not fail site: %+v", result)
 		}
@@ -529,7 +529,9 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 	})
 
 	t.Run("reports SKIPPED when registry has no RDAP service", func(t *testing.T) {
+		var requests int
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
 			w.Header().Set("Content-Type", "application/rdap+json")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"errorCode":404,"title":"No RDAP service is available for this resource"}`)
@@ -541,6 +543,149 @@ func TestLookupDNSAuthorityRDAP(t *testing.T) {
 		want := "expiry lookup not available for .nz domains (no registry RDAP service)"
 		if expiry.Status != Skipped || expiry.Err != nil || expiry.Detail != want {
 			t.Errorf("got %+v, want status=%s err=nil detail=%q", expiry, Skipped, want)
+		}
+		if requests != 1 {
+			t.Errorf("404 no-RDAP-service must not retry: got %d requests", requests)
+		}
+	})
+}
+
+func TestCheckDomainExpiryOptIn(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "disabled by default", true: "enabled via option"}[enabled], func(t *testing.T) {
+			var rdapCalls int
+			client := localClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Host == "rdap.test" {
+					rdapCalls++
+					_, _ = io.WriteString(w, `{"events":[{"eventAction":"expiration","eventDate":"2099-01-02T03:04:05Z"}]}`)
+					return
+				}
+				if r.TLS == nil {
+					http.Redirect(w, r, "https://example.test", http.StatusMovedPermanently)
+					return
+				}
+				setBaselineSecurityHeaders(w.Header())
+			}), false)
+			lookupIP := func(_ context.Context, host string) ([]net.IPAddr, error) {
+				if host == "www.example.test" {
+					return nil, &net.DNSError{IsNotFound: true}
+				}
+				return []net.IPAddr{{IP: net.ParseIP("192.0.2.1")}}, nil
+			}
+			lookupNS := func(context.Context, string) ([]*net.NS, error) {
+				return []*net.NS{{Host: "ns1.unknown-provider.example."}}, nil
+			}
+			result := check(context.Background(), Target{Host: "example.test"}, Options{DomainExpiry: enabled}, lookupIP, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
+			hasFinding := false
+			for _, f := range result.Findings {
+				if f.Name == "Domain expiry" {
+					hasFinding = true
+				}
+			}
+			if enabled && (rdapCalls != 1 || !hasFinding) {
+				t.Fatalf("enabled: rdapCalls=%d, hasFinding=%t; want 1, true", rdapCalls, hasFinding)
+			}
+			if !enabled && (rdapCalls != 0 || hasFinding) {
+				t.Fatalf("disabled: rdapCalls=%d, hasFinding=%t; want 0, false", rdapCalls, hasFinding)
+			}
+		})
+	}
+}
+
+func TestFetchRDAPRetryBackoff(t *testing.T) {
+	t.Run("retries HTTP 429 rate limit with exponential backoff and succeeds", func(t *testing.T) {
+		var attempts int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+			w.Header().Set("Content-Type", "application/rdap+json")
+			if attempts < 3 {
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = io.WriteString(w, `{"title":"Error 1015: You are being rate limited"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"events":[{"eventAction":"expiration","eventDate":"2099-01-02T03:04:05Z"}]}`)
+		}))
+		defer server.Close()
+
+		var sleeps []time.Duration
+		sleep := func(_ context.Context, d time.Duration) error {
+			sleeps = append(sleeps, d)
+			return nil
+		}
+		auth := DNSAuthority{Zone: "example.com", Nameservers: []string{"ns1.example.com"}}
+		got := checkRegistrationWithSleep(context.Background(), server.Client(), server.URL, &auth, sleep)
+		if got.Status != Pass || attempts != 3 || len(sleeps) != 2 {
+			t.Fatalf("got=%+v, attempts=%d, sleeps=%v", got, attempts, sleeps)
+		}
+		if sleeps[0] < rdapBaseBackoff || sleeps[0] >= rdapBaseBackoff+rdapMaxJitter {
+			t.Errorf("first backoff %v outside [%v, %v)", sleeps[0], rdapBaseBackoff, rdapBaseBackoff+rdapMaxJitter)
+		}
+		if sleeps[1] < 2*rdapBaseBackoff || sleeps[1] >= 2*rdapBaseBackoff+rdapMaxJitter {
+			t.Errorf("second backoff %v outside [%v, %v)", sleeps[1], 2*rdapBaseBackoff, 2*rdapBaseBackoff+rdapMaxJitter)
+		}
+	})
+
+	t.Run("honours Retry-After capped at max delay on HTTP 503", func(t *testing.T) {
+		var attempts int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+			if attempts == 1 {
+				w.Header().Set("Retry-After", "30")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Set("Content-Type", "application/rdap+json")
+			_, _ = io.WriteString(w, `{"events":[{"eventAction":"expiration","eventDate":"2099-01-02T03:04:05Z"}]}`)
+		}))
+		defer server.Close()
+
+		var sleeps []time.Duration
+		sleep := func(_ context.Context, d time.Duration) error {
+			sleeps = append(sleeps, d)
+			return nil
+		}
+		auth := DNSAuthority{Zone: "example.com", Nameservers: []string{"ns1.example.com"}}
+		got := checkRegistrationWithSleep(context.Background(), server.Client(), server.URL, &auth, sleep)
+		if got.Status != Pass || attempts != 2 || !reflect.DeepEqual(sleeps, []time.Duration{rdapMaxRetryAfter}) {
+			t.Fatalf("got=%+v, attempts=%d, sleeps=%v", got, attempts, sleeps)
+		}
+	})
+
+	t.Run("exhausted retries report NOTICE with rate-limit detail", func(t *testing.T) {
+		var attempts int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+			w.Header().Set("Content-Type", "application/rdap+json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"title":"Error 1015: You are being rate limited"}`)
+		}))
+		defer server.Close()
+
+		sleep := func(context.Context, time.Duration) error { return nil }
+		auth := DNSAuthority{Zone: "example.com", Nameservers: []string{"ns1.example.com"}}
+		got := checkRegistrationWithSleep(context.Background(), server.Client(), server.URL, &auth, sleep)
+		if got.Status != Notice || attempts != rdapMaxAttempts || !strings.Contains(got.Detail, "Error 1015: You are being rate limited") {
+			t.Fatalf("got=%+v, attempts=%d", got, attempts)
+		}
+	})
+
+	t.Run("aborts retry wait when context is cancelled", func(t *testing.T) {
+		var attempts int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts++
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer server.Close()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		sleep := func(ctx context.Context, d time.Duration) error {
+			cancel()
+			return sleepWithContext(ctx, d)
+		}
+		auth := DNSAuthority{Zone: "example.com", Nameservers: []string{"ns1.example.com"}}
+		got := checkRegistrationWithSleep(ctx, server.Client(), server.URL, &auth, sleep)
+		if got.Status != Notice || !errors.Is(got.Err, context.Canceled) || attempts != 1 {
+			t.Fatalf("got=%+v, attempts=%d", got, attempts)
 		}
 	})
 }

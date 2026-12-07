@@ -21,33 +21,41 @@ func TestRun(t *testing.T) {
 		defaultHosts = append(defaultHosts, target.Host)
 	}
 	tests := []struct {
-		name   string
-		args   []string
-		status healthcheck.Status
-		code   int
-		hosts  []string
+		name         string
+		args         []string
+		status       healthcheck.Status
+		code         int
+		hosts        []string
+		domainExpiry bool
 	}{
-		{"default", nil, healthcheck.Pass, 0, defaultHosts},
-		{"single site", []string{"--site", "example.com"}, healthcheck.Pass, 0, []string{"example.com"}},
-		{"warning is advisory", nil, healthcheck.Warn, 0, defaultHosts},
-		{"failed check", nil, healthcheck.Error, 1, defaultHosts},
-		{"URL is not a hostname", []string{"--site", "https://example.com"}, healthcheck.Pass, 2, nil},
-		{"port is not a hostname", []string{"--site", "example.com:443"}, healthcheck.Pass, 2, nil},
-		{"empty hostname", []string{"--site", ""}, healthcheck.Pass, 2, nil},
-		{"unexpected argument", []string{"example.com"}, healthcheck.Pass, 2, nil},
-		{"unknown flag", []string{"--no-such-flag"}, healthcheck.Pass, 2, nil},
-		{"help", []string{"--help"}, healthcheck.Pass, 0, nil},
+		{"default", nil, healthcheck.Pass, 0, defaultHosts, false},
+		{"single site", []string{"--site", "example.com"}, healthcheck.Pass, 0, []string{"example.com"}, false},
+		{"domain expiry flag", []string{"--domain-expiry"}, healthcheck.Pass, 0, defaultHosts, true},
+		{"single site with domain expiry", []string{"--site", "example.com", "--domain-expiry"}, healthcheck.Pass, 0, []string{"example.com"}, true},
+		{"warning is advisory", nil, healthcheck.Warn, 0, defaultHosts, false},
+		{"failed check", nil, healthcheck.Error, 1, defaultHosts, false},
+		{"URL is not a hostname", []string{"--site", "https://example.com"}, healthcheck.Pass, 2, nil, false},
+		{"port is not a hostname", []string{"--site", "example.com:443"}, healthcheck.Pass, 2, nil, false},
+		{"empty hostname", []string{"--site", ""}, healthcheck.Pass, 2, nil, false},
+		{"unexpected argument", []string{"example.com"}, healthcheck.Pass, 2, nil, false},
+		{"unknown flag", []string{"--no-such-flag"}, healthcheck.Pass, 2, nil, false},
+		{"help", []string{"--help"}, healthcheck.Pass, 0, nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out, diagnostics bytes.Buffer
 			var called []string
-			code := run(context.Background(), tt.args, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
+			var gotOpts healthcheck.Options
+			code := run(context.Background(), tt.args, &out, &diagnostics, func(_ context.Context, target healthcheck.Target, opts healthcheck.Options) healthcheck.Result {
 				called = append(called, target.Host)
+				gotOpts = opts
 				return testResult(target, tt.status)
 			}, "")
 			if code != tt.code || !slices.Equal(called, tt.hosts) {
 				t.Fatalf("code=%d, hosts=%q; want %d, %q; diagnostics=%s", code, called, tt.code, tt.hosts, &diagnostics)
+			}
+			if len(tt.hosts) > 0 && gotOpts.DomainExpiry != tt.domainExpiry {
+				t.Errorf("DomainExpiry=%t; want %t", gotOpts.DomainExpiry, tt.domainExpiry)
 			}
 			if len(tt.hosts) > 0 {
 				expected := append([]string{
@@ -249,7 +257,7 @@ func TestRunContinuesAfterFailure(t *testing.T) {
 	t.Cleanup(func() { defaultTargets = original })
 	var out, diagnostics bytes.Buffer
 	statuses := map[string]healthcheck.Status{"bad.test": healthcheck.Error, "warn.test": healthcheck.Notice, "good.test": healthcheck.Pass}
-	code := run(context.Background(), nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
+	code := run(context.Background(), nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target, _ healthcheck.Options) healthcheck.Result {
 		return testResult(target, statuses[target.Host])
 	}, "")
 	if code != 1 || !strings.Contains(out.String(), "3 sites - 1 ✅ - 1 ⚠️ - 1 ⛔") ||
@@ -263,7 +271,7 @@ func TestRunContinuesAfterFailure(t *testing.T) {
 func TestRunCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var out, diagnostics bytes.Buffer
-	code := run(ctx, nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
+	code := run(ctx, nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target, _ healthcheck.Options) healthcheck.Result {
 		cancel()
 		return testResult(target, healthcheck.Error)
 	}, "")
@@ -274,7 +282,7 @@ func TestRunCancellation(t *testing.T) {
 
 func TestRunOutputFailure(t *testing.T) {
 	var diagnostics bytes.Buffer
-	code := run(context.Background(), nil, brokenWriter{}, &diagnostics, func(_ context.Context, target healthcheck.Target) healthcheck.Result {
+	code := run(context.Background(), nil, brokenWriter{}, &diagnostics, func(_ context.Context, target healthcheck.Target, _ healthcheck.Options) healthcheck.Result {
 		return testResult(target, healthcheck.Pass)
 	}, "")
 	if code != 2 || !strings.Contains(diagnostics.String(), "Cannot write report") {
@@ -318,7 +326,7 @@ func TestRunSpinner(t *testing.T) {
 				result := testResult(target, healthcheck.Pass)
 				out := progressTestWriter{failReport: tt.failReport}
 				var diagnostics bytes.Buffer
-				code := run(ctx, []string{"--site", target.Host}, &out, &diagnostics, func(ctx context.Context, _ healthcheck.Target) healthcheck.Result {
+				code := run(ctx, []string{"--site", target.Host}, &out, &diagnostics, func(ctx context.Context, _ healthcheck.Target, _ healthcheck.Options) healthcheck.Result {
 					if tt.timeout {
 						<-ctx.Done()
 					} else {

@@ -34,9 +34,11 @@ Deferred ideas and follow-up work are recorded in [future-plans.md](future-plans
   DNS lookups, walking up parent labels from subdomains to the zone apex while
   stopping before TLDs and common multi-label public suffixes.
 - Identify a human-friendly DNS provider/owner using a built-in static NS suffix
-  table, with an owner from the zone's RDAP response as a fallback (see
-  [ADR 0003](adr/0003-dns-authority-lookup.md) and
-  [ADR 0008](adr/0008-additional-low-cost-diagnostics.md)).
+  table, with an owner from the zone's RDAP response as a fallback when
+  `--domain-expiry` is enabled (see
+  [ADR 0003](adr/0003-dns-authority-lookup.md),
+  [ADR 0008](adr/0008-additional-low-cost-diagnostics.md), and
+  [ADR 0017](adr/0017-opt-in-domain-expiry.md)).
 - Display the provider alongside the resolved nameserver hostnames (or `UNKNOWN`
   when unrecognised or unavailable). This is informational and does not make the
   site fail.
@@ -129,10 +131,14 @@ response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md),
 
 [ADR 0008](adr/0008-additional-low-cost-diagnostics.md) adds:
 
-- Domain registration expiry from the zone's RDAP response, using fixed 30-day
-  (`NOTICE`) and 14-day (`WARN`) thresholds. When a TLD's registry has no RDAP
-  service (such as `.nz`), report `SKIPPED` so it does not trigger
-  `INVESTIGATE`. Other unavailable or failing lookups are `NOTICE`.
+- Domain registration expiry from the zone's RDAP response, gated behind the
+  opt-in `--domain-expiry` flag with bounded exponential backoff for RDAP rate
+  limits (see [ADR 0017](adr/0017-opt-in-domain-expiry.md)). When the flag is
+  not set, no RDAP requests are made and the `Domain expiry` finding is
+  omitted. When enabled, it uses fixed 30-day (`NOTICE`) and 14-day (`WARN`)
+  thresholds; when a TLD's registry has no RDAP service (such as `.nz`), report
+  `SKIPPED` so it does not trigger `INVESTIGATE`. Other unavailable or failing
+  lookups are `NOTICE`.
 - A separate, certificate-verified TLS 1.0/1.1 handshake probe. It sends no
   application data and does not change the normal HTTPS check.
 - Zone-level SPF and DMARC TXT checks. Missing records are advisory.
@@ -146,6 +152,7 @@ response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md),
 ```text
 sonar
 sonar --site www.terabyte.co.nz
+sonar --domain-expiry
 ```
 
 With no site selector, check all hardwired targets. `--site` checks only the

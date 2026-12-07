@@ -26,6 +26,7 @@ Run these commands from the repository root with Go installed.
 | --- | --- |
 | `go run .\cmd\sonar` | Check all hardwired sites. |
 | `go run .\cmd\sonar --site example.com` | Check one hostname instead. |
+| `go run .\cmd\sonar --domain-expiry` | Also check domain registration expiry via RDAP (opt-in). |
 | `go run .\cmd\sonar --help` | Show available flags. |
 
 
@@ -43,7 +44,7 @@ Findings: 🟢 **PASS** ok &nbsp;&nbsp; ⚪ **SKIPPED** not applicable &nbsp;&nb
 Checklist comprises of the following:
 ```
 DNS Authority
-Domain expiry
+Domain expiry (only with --domain-expiry)
 Public IPs
 Response time
 Passive Edge/WAF detection

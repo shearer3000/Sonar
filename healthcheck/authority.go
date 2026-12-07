@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +22,10 @@ const (
 	defaultRDAPBaseURL = "https://rdap.org"
 	rdapTimeout        = 4 * time.Second
 	maxRDAPBodyBytes   = 1 << 20
+	rdapMaxAttempts    = 3
+	rdapBaseBackoff    = time.Second
+	rdapMaxJitter      = 250 * time.Millisecond
+	rdapMaxRetryAfter  = 5 * time.Second
 )
 
 type DNSAuthority struct {
@@ -289,19 +295,21 @@ type rdapEntity struct {
 }
 
 func checkRegistration(ctx context.Context, client *http.Client, baseURL string, auth *DNSAuthority) Finding {
+	return checkRegistrationWithSleep(ctx, client, baseURL, auth, sleepWithContext)
+}
+
+func checkRegistrationWithSleep(ctx context.Context, client *http.Client, baseURL string, auth *DNSAuthority, sleep func(context.Context, time.Duration) error) Finding {
 	const name = "Domain expiry"
 	if auth.Zone == "" {
 		return unknownZone(name, auth.Err)
 	}
-	rdapCtx, cancel := context.WithTimeout(ctx, rdapTimeout)
-	defer cancel()
 
 	domain := registrableDomain(auth.Zone)
 	if domain == "" {
 		domain = auth.Zone
 	}
 	endpoint := strings.TrimRight(baseURL, "/") + "/domain/" + url.PathEscape(domain)
-	payload, err := fetchRDAP(rdapCtx, client, endpoint)
+	payload, err := fetchRDAPWithSleep(ctx, client, endpoint, sleep)
 	if err != nil {
 		if errors.Is(err, errNoRDAPService) {
 			return Finding{
@@ -338,34 +346,98 @@ func domainExpiry(expires, now time.Time) Finding {
 }
 
 func fetchRDAP(ctx context.Context, client *http.Client, endpoint string) (rdapResponse, error) {
+	return fetchRDAPWithSleep(ctx, client, endpoint, sleepWithContext)
+}
+
+func fetchRDAPWithSleep(ctx context.Context, client *http.Client, endpoint string, sleep func(context.Context, time.Duration) error) (rdapResponse, error) {
 	var payload rdapResponse
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	var err error
+	for attempt := range rdapMaxAttempts {
+		var retryable bool
+		var retryAfter time.Duration
+		payload, retryable, retryAfter, err = fetchRDAPOnce(ctx, client, endpoint)
+		if err == nil || !retryable || attempt == rdapMaxAttempts-1 {
+			return payload, err
+		}
+		delay := retryAfter
+		if delay <= 0 {
+			delay = rdapBackoff(attempt)
+		}
+		if sleepErr := sleep(ctx, delay); sleepErr != nil {
+			return payload, sleepErr
+		}
+	}
+	return payload, err
+}
+
+func fetchRDAPOnce(ctx context.Context, client *http.Client, endpoint string) (rdapResponse, bool, time.Duration, error) {
+	var payload rdapResponse
+	attemptCtx, cancel := context.WithTimeout(ctx, rdapTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return payload, err
+		return payload, false, 0, err
 	}
 	req.Header.Set("Accept", "application/rdap+json, application/json")
 	req.Header.Set("User-Agent", "Sonar/0.1")
 	resp, err := client.Do(req)
 	if err != nil {
-		return payload, err
+		return payload, false, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable
+		var retryAfter time.Duration
+		if retryable {
+			retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
+		}
 		var errPayload struct {
 			Title string `json:"title"`
 		}
 		if json.NewDecoder(io.LimitReader(resp.Body, maxRDAPBodyBytes)).Decode(&errPayload) == nil {
 			if title := strings.TrimSpace(errPayload.Title); title != "" {
 				if resp.StatusCode == http.StatusNotFound && strings.Contains(strings.ToLower(title), "no rdap service") {
-					return payload, fmt.Errorf("%w: %s", errNoRDAPService, title)
+					return payload, false, 0, fmt.Errorf("%w: %s", errNoRDAPService, title)
 				}
-				return payload, fmt.Errorf("%s", title)
+				return payload, retryable, retryAfter, fmt.Errorf("%s", title)
 			}
 		}
-		return payload, fmt.Errorf("HTTP %s", resp.Status)
+		return payload, retryable, retryAfter, fmt.Errorf("HTTP %s", resp.Status)
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, maxRDAPBodyBytes)).Decode(&payload)
-	return payload, err
+	return payload, false, 0, err
+}
+
+func rdapBackoff(attempt int) time.Duration {
+	delay := rdapBaseBackoff << attempt
+	if rdapMaxJitter > 0 {
+		delay += time.Duration(rand.Int64N(int64(rdapMaxJitter)))
+	}
+	return delay
+}
+
+func parseRetryAfter(header string) time.Duration {
+	seconds, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || seconds <= 0 {
+		return 0
+	}
+	delay := time.Duration(seconds) * time.Second
+	if delay > rdapMaxRetryAfter {
+		return rdapMaxRetryAfter
+	}
+	return delay
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func tldLabel(domain string) string {

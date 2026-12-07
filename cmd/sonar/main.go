@@ -23,15 +23,16 @@ var defaultTargets = []healthcheck.Target{
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, healthcheck.Check, terminalSpinnerFrames(os.Stdout))
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr, healthcheck.CheckWithOptions, terminalSpinnerFrames(os.Stdout))
 	stop()
 	os.Exit(code)
 }
 
-func run(ctx context.Context, args []string, out, errOut io.Writer, check func(context.Context, healthcheck.Target) healthcheck.Result, frames string) int {
+func run(ctx context.Context, args []string, out, errOut io.Writer, check func(context.Context, healthcheck.Target, healthcheck.Options) healthcheck.Result, frames string) int {
 	flags := flag.NewFlagSet("sonar", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	site := flags.String("site", "", "Check only this hostname")
+	domainExpiry := flags.Bool("domain-expiry", false, "Check domain registration expiry via RDAP")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -72,6 +73,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		fmt.Fprintln(errOut, "Cannot write report:", err)
 		return 2
 	}
+	opts := healthcheck.Options{DomainExpiry: *domainExpiry}
 	var results []healthcheck.Result
 	counts := map[healthcheck.Overall]int{}
 	for _, target := range targets {
@@ -79,7 +81,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 			break
 		}
 		stopSpinner := startSpinner(ctx, out, frames)
-		result := check(ctx, target)
+		result := check(ctx, target, opts)
 		if err := stopSpinner(); err != nil {
 			fmt.Fprintln(errOut, "Cannot write progress indicator:", err)
 			return 2

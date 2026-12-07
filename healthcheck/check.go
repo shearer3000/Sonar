@@ -33,6 +33,10 @@ type Target struct {
 	OriginIP string
 }
 
+type Options struct {
+	DomainExpiry bool
+}
+
 type Finding struct {
 	Name   string
 	Status Status
@@ -80,14 +84,19 @@ func (r Result) Passed() bool {
 }
 
 func Check(ctx context.Context, target Target) Result {
+	return CheckWithOptions(ctx, target, Options{})
+}
+
+func CheckWithOptions(ctx context.Context, target Target, opts Options) Result {
 	resolver := net.DefaultResolver
-	return check(ctx, target, resolver.LookupIPAddr, resolver.LookupNS, resolver.LookupTXT, resolver.LookupCNAME,
+	return check(ctx, target, opts, resolver.LookupIPAddr, resolver.LookupNS, resolver.LookupTXT, resolver.LookupCNAME,
 		&http.Client{Timeout: 10 * time.Second}, defaultRDAPBaseURL, checkLegacyTLS)
 }
 
 func check(
 	ctx context.Context,
 	target Target,
+	opts Options,
 	lookup func(context.Context, string) ([]net.IPAddr, error),
 	lookupNS func(context.Context, string) ([]*net.NS, error),
 	lookupTXT func(context.Context, string) ([]string, error),
@@ -119,13 +128,18 @@ func check(
 		zone, zoneErr := auth.Zone, auth.Err
 		var expiry, spf, dmarc, apex Finding
 		var zoneChecks sync.WaitGroup
-		zoneChecks.Go(func() { expiry = checkRegistration(ctx, client, rdapBaseURL, &auth) })
+		if opts.DomainExpiry {
+			zoneChecks.Go(func() { expiry = checkRegistration(ctx, client, rdapBaseURL, &auth) })
+		}
 		zoneChecks.Go(func() { spf = checkSPF(ctx, lookupTXT, zone, zoneErr) })
 		zoneChecks.Go(func() { dmarc = checkDMARC(ctx, lookupTXT, zone, zoneErr) })
 		zoneChecks.Go(func() { apex = checkApexWWW(ctx, &noRedirects, lookup, target.Host, zone) })
 		zoneChecks.Wait()
 		result.DNSAuthority = auth
-		zoneFindings = []Finding{expiry, spf, dmarc}
+		if opts.DomainExpiry {
+			zoneFindings = append(zoneFindings, expiry)
+		}
+		zoneFindings = append(zoneFindings, spf, dmarc)
 		if apex.Name != "" {
 			zoneFindings = append(zoneFindings, apex)
 		}

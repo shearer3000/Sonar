@@ -131,7 +131,7 @@ func TestCheckPassiveWAFDetection(t *testing.T) {
 		cnameErr := func(context.Context, string) (string, error) {
 			return "", errors.New("CNAME lookup failed")
 		}
-		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, missingTXT, cnameErr, client, "https://rdap.test", noLegacyTLS)
+		result := check(context.Background(), Target{Host: "example.test"}, Options{}, lookupIP, lookupNS, missingTXT, cnameErr, client, "https://rdap.test", noLegacyTLS)
 		got, ok := findWAF(result)
 		if !ok {
 			t.Fatalf("missing %q finding", wafFindingName)
@@ -152,7 +152,7 @@ func TestCheckPassiveWAFDetection(t *testing.T) {
 		cnameCF := func(context.Context, string) (string, error) {
 			return "site.azurefd.net.", nil
 		}
-		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, missingTXT, cnameCF, client, "https://rdap.test", noLegacyTLS)
+		result := check(context.Background(), Target{Host: "example.test"}, Options{}, lookupIP, lookupNS, missingTXT, cnameCF, client, "https://rdap.test", noLegacyTLS)
 		got, ok := findWAF(result)
 		if !ok {
 			t.Fatalf("missing %q finding", wafFindingName)
@@ -164,7 +164,7 @@ func TestCheckPassiveWAFDetection(t *testing.T) {
 
 	t.Run("omitted when HTTPS fails", func(t *testing.T) {
 		client := localClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), true)
-		result := check(context.Background(), Target{Host: "example.test"}, lookupIP, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
+		result := check(context.Background(), Target{Host: "example.test"}, Options{}, lookupIP, lookupNS, missingTXT, noCNAME, client, "https://rdap.test", noLegacyTLS)
 		if got, ok := findWAF(result); ok {
 			t.Errorf("expected %q to be omitted on HTTPS failure, got %+v", wafFindingName, got)
 		}

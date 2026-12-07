@@ -2,7 +2,7 @@
 
 Date: 2026-12-08
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -111,9 +111,7 @@ rate-limit responses. This partially supersedes
 - When `--domain-expiry` is omitted, `DNS Authority` relies solely on the
   built-in static NS suffix table; lesser-known providers display as
   `UNKNOWN (<ns1>, ...)`.
-- Remains `Proposed` until reviewed and accepted; no code changes are included
-  with this ADR.
-- Tests (on acceptance):
+- Tests:
   - Verify `healthcheck` makes no RDAP requests and omits `Domain expiry` by
     default, and runs RDAP and emits `Domain expiry` when `Options.DomainExpiry`
     is `true`.
@@ -122,7 +120,7 @@ rate-limit responses. This partially supersedes
     (`errNoRDAPService`), and returns `NOTICE` after retries are exhausted.
   - Verify `cmd/sonar` parses `--domain-expiry`, passes it to `healthcheck`,
     and omits the `Domain expiry` line from rendered output when not set.
-- Documentation (on acceptance):
+- Documentation:
   - Add `--domain-expiry` to the CLI user guide and update the Findings
     checklist in `readme.md`.
   - Update the DNS authority and Additional diagnostics sections of
