@@ -24,11 +24,13 @@ Run these commands from the repository root with Go installed.
 
 | Command | Purpose |
 | --- | --- |
-| `go run .\cmd\sonar` | Check all hardwired sites. |
+| `go run .\cmd\sonar` | Check all configured sites. |
 | `go run .\cmd\sonar --site example.com` | Check one hostname instead. |
 | `go run .\cmd\sonar --domain-expiry` | Also check domain registration expiry via RDAP (opt-in). |
 | `go run .\cmd\sonar --help` | Show available flags. |
 
+Default sites are listed in [config/targets.json](config/targets.json), embedded
+at compile time. Rebuild the CLI after changing the list.
 
 ## Legend
 
