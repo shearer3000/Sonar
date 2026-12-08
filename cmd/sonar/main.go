@@ -111,12 +111,13 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 }
 
 func printLegend(out io.Writer, color bool) error {
-	_, err := fmt.Fprintf(out, "Domain:   %s all checks passing  %s potential investigation needed  %s\nFindings: %s ok  %s not applicable  %s advisory  %s warning  %s failed or unavailable\n\n",
+	_, err := fmt.Fprintf(out, "Domain:   %s all checks passing  %s potential investigation needed  %s\nFindings: %s ok  %s not applicable  %s informational  %s advisory  %s warning  %s failed or unavailable\n\n",
 		formatOverall(healthcheck.AGrade, color),
 		formatOverall(healthcheck.BGrade, color),
 		formatOverall(healthcheck.ActionRequired, color),
 		formatStatus(healthcheck.Pass, color),
 		formatStatus(healthcheck.Skipped, color),
+		formatStatus(healthcheck.Info, color),
 		formatStatus(healthcheck.Notice, color),
 		formatStatus(healthcheck.Warn, color),
 		formatStatus(healthcheck.Error, color),
@@ -201,6 +202,8 @@ func formatStatus(status healthcheck.Status, color bool) string {
 		code = "32"
 	case healthcheck.Skipped:
 		code = "90"
+	case healthcheck.Info:
+		code = "37"
 	case healthcheck.Notice:
 		code = "33"
 	case healthcheck.Warn:

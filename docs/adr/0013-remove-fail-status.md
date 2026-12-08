@@ -4,6 +4,9 @@ Date: 2026-12-04 (amended 2026-12-08)
 
 Status: Accepted
 
+The accepted INFO amendment below extends the original five-status decision
+to six statuses and supersedes its `A Grade` derivation and finding legend.
+
 ## Context
 
 Findings originally used five statuses: `PASS`, `NOTICE`, `WARN`, `FAIL`, and
@@ -122,3 +125,69 @@ while finding statuses keep their coloured text:
   summary in `cmd/sonar/main.go` to remove emoji icons and render domain
   grades as black text on coloured backgrounds. Update tests in `healthcheck/check_test.go` and
   `cmd/sonar/main_test.go`, [design.md](../design.md), and `readme.md`.
+
+## Amendment: add a neutral INFO status
+
+Date: 2026-12-08
+
+Status: Accepted; extends the original decision above with a neutral `INFO`
+status.
+
+### Context
+
+The accepted apex/`www` amendment in
+[ADR 0008](0008-additional-low-cost-diagnostics.md#amendment-informational-cross-host-apexwww-redirects)
+needs a status for an observation that is neither a baseline pass nor a warning
+or advisory requiring investigation. A redirect to a different hostname does
+not, on its own, establish a problem.
+
+### Decision
+
+- Add the typed `Info Status = "INFO"` constant alongside the existing
+  finding statuses. Findings use six statuses: `PASS`, `SKIPPED`,
+  `INFO`, `NOTICE`, `WARN`, and `ERROR`. Do not replace or reclassify other
+  existing findings.
+- `INFO` means an informational observation with no implied action. Render
+  the status label in white text (ANSI foreground `37`) when colour is
+  enabled, with the normal reset afterwards. Plain, redirected, and
+  `NO_COLOR` output uses the literal `INFO` without escape sequences.
+- `INFO`, like `PASS` and `SKIPPED`, does not degrade the overall grade:
+  - `A Grade`: every finding is `PASS`, `SKIPPED`, or `INFO`.
+  - `B Grade`: at least one finding is `NOTICE`, and none is `WARN` or `ERROR`.
+  - `ACTION REQUIRED`: any finding is `WARN` or `ERROR`, or no findings were
+    produced.
+  - Preserve the existing fail-closed handling of unknown status values.
+- `Result.Passed()` and exit codes retain their grade-based behaviour:
+  `INFO` alone does not fail a site or scheduled run. Existing `NOTICE`,
+  `WARN`, and `ERROR` findings still determine the grade and exit code as
+  before, regardless of the presence or ordering of `INFO`.
+- Add `INFO informational` to the finding legend, between `SKIPPED` and
+  `NOTICE`:
+
+  ```text
+  Findings: PASS ok  SKIPPED not applicable  INFO informational  NOTICE advisory  WARN warning  ERROR failed or unavailable
+  ```
+
+- Keep domain-grade labels, colours, summary counts, and the domain legend
+  unchanged. `A Grade` continues to mean no action or investigation is needed;
+  neutral informational findings do not assert that a baseline was verified.
+
+### Consequences and validation
+
+- This extends the original five-status model without weakening actual
+  warning or error handling. Existing parsers must allow the new `INFO` value.
+- Update `Status` and `Result.Overall()` in
+  [healthcheck/check.go](../../healthcheck/check.go), the apex/`www` branch in
+  [healthcheck/diagnostics.go](../../healthcheck/diagnostics.go), and
+  `formatStatus` and `printLegend` in
+  [cmd/sonar/main.go](../../cmd/sonar/main.go).
+- Extend existing tests to cover `INFO` alone and mixed with `PASS`/`SKIPPED`
+  yielding `A Grade`, `INFO` with `NOTICE` yielding `B Grade`, and `INFO` with
+  `WARN`/`ERROR` still yielding `ACTION REQUIRED`, in either order. Retain
+  no-findings and unknown-status safeguards, and verify exit codes.
+- Verify the exact white ANSI status rendering and updated legend, plus
+  escape-free plain/redirected/`NO_COLOR` output. Run the focused existing
+  healthcheck and CLI tests during implementation.
+- Update the status model, grading rules, example legend, colour descriptions,
+  and exit behaviour in [design.md](../design.md), and the legend in
+  [readme.md](../../readme.md).

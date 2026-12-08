@@ -45,9 +45,11 @@ Domain:
 Findings: 
 **PASS** ok &nbsp; 
 **SKIPPED** not applicable &nbsp; 
+**INFO** informational &nbsp;
 **NOTICE** advisory &nbsp; 
 **WARN** warning &nbsp; 
 **ERROR** failed or unavailable
+
 
 ## Findings
 

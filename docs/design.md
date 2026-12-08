@@ -143,7 +143,10 @@ response used for HTTPS (see [ADR 0002](adr/0002-csp-check.md),
   application data and does not change the normal HTTPS check.
 - Zone-level SPF and DMARC TXT checks. Missing records are advisory.
 - An apex/`www` counterpart check for DNS, verified HTTPS, and the final
-  HTTP-to-HTTPS redirect destination.
+  HTTP-to-HTTPS redirect destination. A successful redirect to a hostname
+  outside the apex/`www` pair is `INFO` (white text), with neutral detail
+  naming the counterpart and destination. This alone does not lower the site
+  grade; genuine HTTPS or redirect failures remain `WARN`.
 
 ## CLI experience
 
@@ -176,7 +179,7 @@ Illustrative output only; these are not live results:
 
 ```text
 Domain:   A Grade all checks passing  B Grade potential investigation needed  ACTION REQUIRED
-Findings: PASS ok  SKIPPED not applicable  NOTICE advisory  WARN warning  ERROR failed or unavailable
+Findings: PASS ok  SKIPPED not applicable  INFO informational  NOTICE advisory  WARN warning  ERROR failed or unavailable
 
 www.example.com                        ACTION REQUIRED
   DNS Authority UNKNOWN
@@ -205,20 +208,22 @@ Finished: 3 sites - 1 A Grade - 1 B Grade - 1 ACTION REQUIRED
 - Each site header shows an overall grade without emoji icons, separate from
   finding statuses (see [ADR 0010](adr/0010-overall-status-traffic-light.md)
   and [ADR 0013](adr/0013-remove-fail-status.md)):
-  `A Grade` (green) when every finding is `PASS` or `SKIPPED`; `B Grade`
+  `A Grade` (green) when every finding is `PASS`, `SKIPPED`, or `INFO`; `B Grade`
   (yellow) when any finding is `NOTICE` and none is `WARN` or `ERROR`;
   `ACTION REQUIRED` (red) when any finding is `WARN` or `ERROR`, or the site
   produced no findings.
 - When colour is enabled, the overall grade renders as black text on a padded
   green, yellow, or red background. Finding statuses keep coloured text
-  (`PASS` green, `SKIPPED` grey, `NOTICE` yellow, `WARN` orange, `ERROR` red).
-  Plain output has no padding or escapes.
-- Use explicit labels such as `PASS`, `SKIPPED`, `NOTICE`, `WARN`, `ERROR`, and
-  `UNKNOWN`; do not rely on colour alone.
-- Findings use five statuses: `PASS`, `SKIPPED`, `NOTICE`, `WARN`, and `ERROR`
+  (`PASS` green, `SKIPPED` grey, `INFO` white, `NOTICE` yellow, `WARN` orange,
+  `ERROR` red). Plain output has no padding or escapes.
+- Use explicit labels such as `PASS`, `SKIPPED`, `INFO`, `NOTICE`, `WARN`,
+  `ERROR`, and `UNKNOWN`; do not rely on colour alone.
+- Findings use six statuses: `PASS`, `SKIPPED`, `INFO`, `NOTICE`, `WARN`, and `ERROR`
   (see [ADR 0013](adr/0013-remove-fail-status.md)). `SKIPPED` indicates a check
   is not applicable or unsupported for the target (for example, domain expiry on
-  a TLD with no RDAP service) and does not degrade the site grade. `ERROR`
+  a TLD with no RDAP service) and does not degrade the site grade. `INFO`
+  records a neutral observation without implying a baseline pass or a need
+  for investigation, and also does not degrade the site grade. `ERROR`
   covers both an observed policy failure and a check that could not execute;
   the finding detail distinguishes them. Both `WARN` and `ERROR` mark the site
   `ACTION REQUIRED`.
@@ -234,8 +239,8 @@ persistent interactive UI.
 
 ### Exit behaviour
 
-- `0`: the run completed and every site is `A Grade` or `B Grade` (`NOTICE`
-  findings are advisory).
+- `0`: the run completed and every site is `A Grade` or `B Grade` (`INFO`
+  findings are neutral and `NOTICE` findings are advisory).
 - `1`: one or more sites are `ACTION REQUIRED` (one or more `WARN` or `ERROR`
   findings, or no findings produced).
 - `2`: invalid invocation or a run-level execution failure.

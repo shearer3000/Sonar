@@ -18,6 +18,7 @@ type Status string
 const (
 	Pass    Status = "PASS"
 	Skipped Status = "SKIPPED"
+	Info    Status = "INFO"
 	Notice  Status = "NOTICE"
 	Warn    Status = "WARN"
 	Error   Status = "ERROR"
@@ -68,7 +69,7 @@ func (r Result) Overall() Overall {
 	overall := AGrade
 	for _, finding := range r.Findings {
 		switch finding.Status {
-		case Pass, Skipped:
+		case Pass, Skipped, Info:
 		case Notice:
 			overall = BGrade
 		default:

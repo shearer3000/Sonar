@@ -88,7 +88,8 @@ func TestApexWWW(t *testing.T) {
 	}{
 		{"example.test", "www.example.test", "example.test", false, Pass, "redirects to example.test"},
 		{"WWW.Example.Test.", "example.test", "example.test", false, Pass, "redirects to example.test"},
-		{"example.test", "www.example.test", "other.test", false, Warn, "unrelated host"},
+		{"example.test", "www.example.test", "other.test", false, Info, "redirects to other.test"},
+		{"www.example.test", "example.test", "other.test", false, Info, "redirects to other.test"},
 		{"example.test", "www.example.test", "", false, Warn, "does not redirect"},
 		{"example.test", "www.example.test", "", true, Warn, "certificate"},
 		{"blog.example.test", "", "", false, "", ""},
@@ -117,6 +118,43 @@ func TestApexWWW(t *testing.T) {
 			got := checkApexWWW(context.Background(), client, lookup, tt.target, "example.test")
 			if got.Status != tt.status || !strings.Contains(got.Detail, tt.detail) || !strings.Contains(got.Detail, tt.counterpart) {
 				t.Errorf("got %+v, want %s containing %q and %q", got, tt.status, tt.counterpart, tt.detail)
+			}
+			if tt.status == Info && (got.Detail != tt.counterpart+" redirects to "+tt.destination || got.Err != nil) {
+				t.Errorf("informational redirect must have neutral detail and no error: %+v", got)
+			}
+		})
+	}
+}
+
+func TestApexWWWDifferentHostRedirectFailure(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		destination string
+		detail      string
+	}{
+		{"loop", "https://other.test/step", "redirect loop"},
+		{"downgrade", "http://other.test/insecure", "HTTPS downgrade"},
+		{"too many redirects", "", "too many redirects"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := localClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.TLS == nil {
+					http.Redirect(w, r, "https://other.test/step", http.StatusMovedPermanently)
+				} else if r.URL.Path != "/" {
+					destination := tt.destination
+					if destination == "" {
+						destination = r.URL.Path + "/step"
+					}
+					http.Redirect(w, r, destination, http.StatusFound)
+				}
+			}), false)
+			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			lookup := func(context.Context, string) ([]net.IPAddr, error) {
+				return []net.IPAddr{{IP: net.ParseIP("2001:db8::1")}}, nil
+			}
+			got := checkApexWWW(context.Background(), client, lookup, "example.test", "example.test")
+			if got.Status != Warn || !strings.Contains(got.Detail, tt.detail) {
+				t.Errorf("got %+v, want WARN containing %q", got, tt.detail)
 			}
 		})
 	}

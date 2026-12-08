@@ -1,8 +1,11 @@
 # 0008: Additional low-cost diagnostics (domain expiry, legacy TLS, email authentication, apex/www consistency)
 
-Date: 2026-12-02
+Date: 2026-12-02 (amended 2026-12-08)
 
 Status: Accepted
+
+The accepted INFO amendment below supersedes the cross-host redirect
+classification in section 4.
 
 ## Context
 
@@ -133,3 +136,54 @@ timeouts.
 - Tests should use injected DNS lookups (including `LookupTXT`), `httptest`
   RDAP and HTTPS servers, and local TLS servers configured for legacy
   versions, in line with the validation plan in [design.md](../design.md).
+
+## Amendment: informational cross-host apex/www redirects
+
+Date: 2026-12-08
+
+Status: Accepted; supersedes the cross-host destination `WARN` rule in
+section 4 above.
+
+### Context
+
+A counterpart can intentionally redirect to a different hostname, for example
+`furneaux.co.nz` redirecting to `www.marlboroughtourcompany.co.nz`. A hostname
+comparison cannot establish whether the destination is organisationally
+unrelated or whether the redirect needs fixing. Reporting this alone as
+`WARN` incorrectly marks the site `ACTION REQUIRED`.
+
+### Decision
+
+- Replace only the cross-host destination `WARN` in section 4 with `INFO`
+  (white text), as defined by the accepted amendment to
+  [ADR 0013](0013-remove-fail-status.md#amendment-add-a-neutral-info-status).
+- Emit `INFO` only after the counterpart resolves, its HTTPS request succeeds
+  with normal certificate validation, and its HTTP redirect check succeeds,
+  ending on HTTPS at neither the target nor its apex/`www` counterpart.
+- Use neutral detail text, `<counterpart> redirects to <destination-host>`,
+  instead of describing the destination as an "unrelated host". For example:
+
+  ```text
+  Apex/www                   INFO - furneaux.co.nz redirects to www.marlboroughtourcompany.co.nz
+  ```
+
+- Keep all other classifications unchanged: destinations at the target or
+  counterpart remain `PASS`; a counterpart that does not resolve remains
+  `NOTICE`; other DNS lookup failures remain `ERROR`; verified HTTPS failures
+  and unsuccessful HTTP-to-HTTPS checks remain `WARN`, including loops,
+  excessive redirects, and HTTPS-to-HTTP downgrades.
+- Keep the existing hostname comparison, requests, validation, and timeouts.
+  Do not infer common ownership or add destination allowlists.
+
+### Consequences and validation
+
+- An otherwise healthy site is not downgraded or given exit code `1` solely
+  because the counterpart redirects to a different hostname. The destination
+  remains visible without claiming it is correct or belongs to the same owner.
+- Update the existing apex/`www` tests to verify `INFO` and
+  neutral wording for a different destination, in both apex-to-`www` and
+  `www`-to-apex target directions. Preserve coverage for same-pair `PASS`,
+  DNS failures, certificate failures, and unsuccessful redirects so genuine
+  problems cannot be hidden behind `INFO`.
+- Update the Additional diagnostics section of [design.md](../design.md)
+  to describe the informational redirect classification.

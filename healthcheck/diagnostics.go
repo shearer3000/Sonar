@@ -130,7 +130,7 @@ func checkApexWWW(ctx context.Context, client *http.Client, lookup func(context.
 		case redirect.Status != Pass:
 			finding.Status, finding.Detail, finding.Err = Warn, counterpart+" redirect: "+redirect.Detail, redirect.Err
 		case normalizeHost(final.Hostname()) != host && normalizeHost(final.Hostname()) != counterpart:
-			finding.Status, finding.Detail = Warn, counterpart+" redirects to unrelated host "+final.Hostname()
+			finding.Status, finding.Detail = Info, counterpart+" redirects to "+final.Hostname()
 		default:
 			finding.Status, finding.Detail = Pass, counterpart+" resolves, serves HTTPS and redirects to "+final.Hostname()
 		}
