@@ -96,11 +96,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, check func(c
 		fmt.Fprintf(errOut, "Run incomplete: checked %d of %d sites: %v\n", len(results), len(targets), err)
 		return 2
 	}
-	if _, err := fmt.Fprintf(out, "Finished: %d sites - %d %s - %d %s - %d %s (%s)\n", len(results),
-		counts[healthcheck.AGrade], formatOverall(healthcheck.AGrade, color),
-		counts[healthcheck.BGrade], formatOverall(healthcheck.BGrade, color),
-		counts[healthcheck.ActionRequired], formatOverall(healthcheck.ActionRequired, color),
-		time.Since(started).Round(time.Millisecond)); err != nil {
+	if err := printSummary(out, len(results), counts, time.Since(started), color); err != nil {
 		fmt.Fprintln(errOut, "Cannot write summary:", err)
 		return 2
 	}
@@ -121,6 +117,16 @@ func printLegend(out io.Writer, color bool) error {
 		formatStatus(healthcheck.Notice, color),
 		formatStatus(healthcheck.Warn, color),
 		formatStatus(healthcheck.Error, color),
+	)
+	return err
+}
+
+func printSummary(out io.Writer, total int, counts map[healthcheck.Overall]int, elapsed time.Duration, color bool) error {
+	_, err := fmt.Fprintf(out, "Finished: %d sites (%s)\n  %s: %d\n  %s: %d\n  %s: %d\n",
+		total, elapsed.Round(time.Millisecond),
+		formatOverall(healthcheck.AGrade, color), counts[healthcheck.AGrade],
+		formatOverall(healthcheck.BGrade, color), counts[healthcheck.BGrade],
+		formatOverall(healthcheck.ActionRequired, color), counts[healthcheck.ActionRequired],
 	)
 	return err
 }

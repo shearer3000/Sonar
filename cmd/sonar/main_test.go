@@ -100,6 +100,32 @@ func TestPrintLegendColors(t *testing.T) {
 	}
 }
 
+func TestPrintSummaryColors(t *testing.T) {
+	counts := map[healthcheck.Overall]int{
+		healthcheck.AGrade:         2,
+		healthcheck.ActionRequired: 1,
+	}
+	for _, color := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := printSummary(&out, 3, counts, 1234500*time.Microsecond, color); err != nil {
+			t.Fatal(err)
+		}
+		want := "Finished: 3 sites (1.235s)\n" +
+			"  A Grade: 2\n" +
+			"  B Grade: 0\n" +
+			"  ACTION REQUIRED: 1\n"
+		if color {
+			want = "Finished: 3 sites (1.235s)\n" +
+				"  \x1b[30;42m A Grade \x1b[0m: 2\n" +
+				"  \x1b[30;43m B Grade \x1b[0m: 0\n" +
+				"  \x1b[30;41m ACTION REQUIRED \x1b[0m: 1\n"
+		}
+		if out.String() != want {
+			t.Errorf("color=%t: got %q, want %q", color, out.String(), want)
+		}
+	}
+}
+
 func TestPrintResultColors(t *testing.T) {
 	result := healthcheck.Result{
 		Target: healthcheck.Target{Host: "example.com"},
@@ -265,7 +291,7 @@ func TestRunContinuesAfterFailure(t *testing.T) {
 	code := run(context.Background(), nil, &out, &diagnostics, func(_ context.Context, target healthcheck.Target, _ healthcheck.Options) healthcheck.Result {
 		return testResult(target, statuses[target.Host])
 	}, "")
-	if code != 1 || !strings.Contains(out.String(), "3 sites - 1 A Grade - 1 B Grade - 1 ACTION REQUIRED") ||
+	if code != 1 || !strings.Contains(out.String(), "\n  A Grade: 1\n  B Grade: 1\n  ACTION REQUIRED: 1\n") ||
 		!strings.Contains(out.String(), "warn.test                              B Grade\n") ||
 		!strings.Contains(out.String(), "192.0.2.2 (configured)") ||
 		strings.Index(out.String(), "bad.test") >= strings.Index(out.String(), "good.test") {
@@ -307,6 +333,7 @@ func TestRunSpinner(t *testing.T) {
 		cancel      bool
 		timeout     bool
 		failReport  bool
+		failSummary bool
 		code        int
 		diagnostics string
 	}{
@@ -316,6 +343,7 @@ func TestRunSpinner(t *testing.T) {
 		{name: "cancelled", frames: `|/-\`, wantFrames: "\r|\r/\r \r", cancel: true, code: 2, diagnostics: "Run incomplete"},
 		{name: "timed out", frames: `|/-\`, wantFrames: "\r|\r/\r \r", timeout: true, code: 2, diagnostics: "context deadline exceeded"},
 		{name: "report write failed", frames: `|/-\`, wantFrames: "\r|\r/\r \r", failReport: true, code: 2, diagnostics: "Cannot write report"},
+		{name: "summary write failed", frames: `|/-\`, wantFrames: "\r|\r/\r \r", failSummary: true, code: 2, diagnostics: "Cannot write summary"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -329,7 +357,7 @@ func TestRunSpinner(t *testing.T) {
 				}
 				target := healthcheck.Target{Host: "example.com"}
 				result := testResult(target, healthcheck.Pass)
-				out := progressTestWriter{failReport: tt.failReport}
+				out := progressTestWriter{failReport: tt.failReport, failSummary: tt.failSummary}
 				var diagnostics bytes.Buffer
 				code := run(ctx, []string{"--site", target.Host}, &out, &diagnostics, func(ctx context.Context, _ healthcheck.Target, _ healthcheck.Options) healthcheck.Result {
 					if tt.timeout {
@@ -354,7 +382,7 @@ func TestRunSpinner(t *testing.T) {
 					}
 				}
 				if tt.code == 0 {
-					want.WriteString("Finished: 1 sites - 1 A Grade - 0 B Grade - 0 ACTION REQUIRED (250ms)\n")
+					want.WriteString("Finished: 1 sites (250ms)\n  A Grade: 1\n  B Grade: 0\n  ACTION REQUIRED: 0\n")
 				}
 				if code != tt.code || out.buffer.String() != want.String() {
 					t.Errorf("code=%d, stdout=%q; want %d, %q", code, &out.buffer, tt.code, &want)
@@ -383,12 +411,16 @@ func TestTerminalSpinnerFramesOnPipe(t *testing.T) {
 }
 
 type progressTestWriter struct {
-	buffer     bytes.Buffer
-	failReport bool
+	buffer      bytes.Buffer
+	failReport  bool
+	failSummary bool
 }
 
 func (w *progressTestWriter) Write(p []byte) (int, error) {
 	if w.failReport && bytes.HasPrefix(p, []byte("example.com")) {
+		return brokenWriter{}.Write(p)
+	}
+	if w.failSummary && bytes.HasPrefix(p, []byte("Finished:")) {
 		return brokenWriter{}.Write(p)
 	}
 	return w.buffer.Write(p)

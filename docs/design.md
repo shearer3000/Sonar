@@ -202,7 +202,10 @@ www.example.org                        A Grade
   HTTPS         PASS - certificate valid
   HSTS          PASS - max-age=31536000
 
-Finished: 3 sites - 1 A Grade - 1 B Grade - 1 ACTION REQUIRED
+Finished: 3 sites (1.2s)
+  A Grade: 1
+  B Grade: 1
+  ACTION REQUIRED: 1
 ```
 
 - Each site header shows an overall grade without emoji icons, separate from
@@ -229,7 +232,10 @@ Finished: 3 sites - 1 A Grade - 1 B Grade - 1 ACTION REQUIRED
   `ACTION REQUIRED`.
 - Show actionable explanations beneath each site in the order of the
   [Findings checklist](../readme.md#findings). Omit the origin address when
-  not configured. Show a final run summary.
+  not configured. Show a final run summary with the total site count and
+  elapsed time on the `Finished:` line, then each overall status before its
+  count on a separate line, including zero counts (see the finished-summary
+  amendment in [ADR 0010](adr/0010-overall-status-traffic-light.md)).
 - Avoid prompts in the default mode so it also works under a scheduler.
 - Keep operational diagnostics separate from report output, using stderr where
   appropriate.

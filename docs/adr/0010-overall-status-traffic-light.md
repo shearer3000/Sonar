@@ -1,6 +1,6 @@
 # 0010: Overall site status traffic light
 
-Date: 2026-12-03
+Date: 2026-12-03 (amended 2026-12-09)
 
 Status: Accepted
 
@@ -82,3 +82,39 @@ configuration is out of scope.
   wording) and the CLI tests. Implementation should verify the derivation
   for each light, including a site with no findings, that a `WARN`-only
   site exits `0`, and the coloured and uncoloured output.
+
+## Amendment: readable finished-summary layout
+
+Date: 2026-12-09
+
+Status: Accepted; supersedes the single-line finished-summary layout above
+and in [ADR 0013](0013-remove-fail-status.md).
+
+### Context
+
+The compact finished summary puts counts before their status labels and
+combines every status on one line, making the totals harder to scan.
+
+### Decision
+
+- Keep the total site count and elapsed time on the `Finished:` line.
+- Put each overall status before its count, with one status/count pair per
+  line, in the existing grade order. Include statuses whose count is zero.
+- Preserve the labels and grade colours defined in ADR 0013. Apply the same
+  multiline layout to coloured and plain output.
+
+```text
+Finished: 3 sites (1.2s)
+  A Grade: 1
+  B Grade: 1
+  ACTION REQUIRED: 1
+```
+
+### Consequences and validation
+
+- The summary uses more vertical space but makes each status total easier
+  to read. Grading, counts, completion semantics, and exit codes are unchanged.
+- Scripts parsing the compact summary must accommodate the multiline layout.
+- During implementation, update the CLI summary and its existing tests to
+  verify label-before-count ordering, separate lines, zero counts, elapsed
+  time, and coloured and escape-free plain output.
